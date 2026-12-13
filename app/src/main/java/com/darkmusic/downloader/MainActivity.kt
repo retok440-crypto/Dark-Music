@@ -3,6 +3,12 @@ package com.darkmusic.downloader
 import android.app.Activity
 import android.content.ContentValues
 import android.graphics.Color
+import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import android.text.Editable
+import android.text.TextWatcher
 import android.os.Bundle
 import android.os.Build
 import android.os.Environment
@@ -16,6 +22,8 @@ import com.arthenica.ffmpegkit.FFmpegKit
 import com.arthenica.ffmpegkit.ReturnCode
 import org.json.JSONObject
 import java.io.File
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -24,6 +32,11 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
     private lateinit var downloadButton: Button
+    private lateinit var previewImage: ImageView
+    private lateinit var previewTitle: TextView
+    private val previewHandler = Handler(Looper.getMainLooper())
+    @Volatile private var previewRequest = 0
+    private var previewTask: Runnable? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -34,12 +47,12 @@ class MainActivity : Activity() {
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(28, 42, 28, 24)
+            setPadding(22, 22, 22, 22)
             setBackgroundColor(Color.rgb(9, 11, 15))
         }
         val title = TextView(this).apply {
             text = "DARK MUSIC"
-            textSize = 28f
+            textSize = 30f
             setTextColor(Color.rgb(183, 255, 60))
             gravity = Gravity.CENTER
         }
@@ -49,17 +62,37 @@ class MainActivity : Activity() {
             setTextColor(Color.LTGRAY)
             gravity = Gravity.CENTER
         }
+        previewImage = ImageView(this).apply {
+            setBackgroundColor(Color.rgb(28, 32, 40))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setImageResource(android.R.drawable.ic_media_play)
+            contentDescription = "Carátula del vídeo"
+        }
+        val previewFrame = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(3, 3, 3, 3)
+            setBackgroundColor(Color.rgb(183, 255, 60))
+            addView(previewImage, LinearLayout.LayoutParams(-1, dp(215)))
+        }
+        previewTitle = TextView(this).apply {
+            text = "La carátula del vídeo aparecerá aquí al pegar el enlace."
+            textSize = 15f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(8, 10, 8, 10)
+        }
         urlInput = EditText(this).apply {
-            hint = "Pega el enlace del video"
+            hint = "Pega aquí la URL del vídeo"
             setHintTextColor(Color.GRAY)
             setTextColor(Color.WHITE)
             textSize = 15f
             setSingleLine(true)
-            setPadding(16, 14, 16, 14)
+            setPadding(16, 12, 16, 12)
             setBackgroundColor(Color.rgb(28, 32, 40))
         }
         downloadButton = Button(this).apply {
             text = "DESCARGAR MP3"
+            textSize = 16f
             setTextColor(Color.BLACK)
             setBackgroundColor(Color.rgb(183, 255, 60))
             isAllCaps = false
@@ -71,22 +104,91 @@ class MainActivity : Activity() {
             visibility = View.GONE
         }
         status = TextView(this).apply {
-            text = "Pega un enlace para comenzar."
-            textSize = 14f
+            text = "Pega un enlace para ver la carátula."
+            textSize = 13f
             setTextColor(Color.LTGRAY)
             gravity = Gravity.CENTER
+            setPadding(4, 8, 4, 8)
         }
-        root.addView(title, LinearLayout.LayoutParams(-1, 58))
-        root.addView(subtitle, LinearLayout.LayoutParams(-1, 32))
-        root.addView(Space(this), LinearLayout.LayoutParams(1, 28))
-        root.addView(urlInput, LinearLayout.LayoutParams(-1, 58))
-        root.addView(Space(this), LinearLayout.LayoutParams(1, 18))
-        root.addView(downloadButton, LinearLayout.LayoutParams(-1, 54))
-        root.addView(Space(this), LinearLayout.LayoutParams(1, 22))
-        root.addView(progress, LinearLayout.LayoutParams(-1, 8))
-        root.addView(Space(this), LinearLayout.LayoutParams(1, 16))
-        root.addView(status, LinearLayout.LayoutParams(-1, 70))
-        setContentView(root)
+
+        root.addView(title, LinearLayout.LayoutParams(-1, dp(48)))
+        root.addView(subtitle, LinearLayout.LayoutParams(-1, dp(25)))
+        root.addView(Space(this), LinearLayout.LayoutParams(1, dp(12)))
+        root.addView(previewFrame, LinearLayout.LayoutParams(-1, dp(221)))
+        root.addView(previewTitle, LinearLayout.LayoutParams(-1, dp(58)))
+        root.addView(Space(this), LinearLayout.LayoutParams(1, dp(8)))
+        root.addView(urlInput, LinearLayout.LayoutParams(-1, dp(54)))
+        root.addView(Space(this), LinearLayout.LayoutParams(1, dp(12)))
+        root.addView(downloadButton, LinearLayout.LayoutParams(-1, dp(54)))
+        root.addView(Space(this), LinearLayout.LayoutParams(1, dp(12)))
+        root.addView(progress, LinearLayout.LayoutParams(-1, dp(8)))
+        root.addView(status, LinearLayout.LayoutParams(-1, dp(52)))
+
+        val scroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(root)
+            setBackgroundColor(Color.rgb(9, 11, 15))
+        }
+        setContentView(scroll)
+
+        urlInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                schedulePreview(s?.toString()?.trim().orEmpty())
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun schedulePreview(url: String) {
+        previewTask?.let { previewHandler.removeCallbacks(it) }
+        val request = ++previewRequest
+        if (url.isBlank()) {
+            previewImage.setImageResource(android.R.drawable.ic_media_play)
+            previewTitle.text = "La carátula del vídeo aparecerá aquí al pegar el enlace."
+            status.text = "Pega un enlace para ver la carátula."
+            return
+        }
+        previewTitle.text = "Buscando carátula del vídeo..."
+        status.text = "Preparando vista previa..."
+        val task = Runnable {
+            Thread {
+                try {
+                    val data = JSONObject(
+                        Python.getInstance().getModule("downloader")
+                            .callAttr("preview_video", url).toString()
+                    )
+                    val imageUrl = data.optString("thumbnail", "")
+                    val videoTitle = data.optString("title", "Vídeo")
+                    if (imageUrl.isBlank()) throw RuntimeException("Este enlace no tiene miniatura disponible.")
+                    val connection = URL(imageUrl).openConnection() as HttpURLConnection
+                    connection.connectTimeout = 15000
+                    connection.readTimeout = 15000
+                    connection.instanceFollowRedirects = true
+                    val bitmap = connection.inputStream.use { BitmapFactory.decodeStream(it) }
+                    connection.disconnect()
+                    runOnUiThread {
+                        if (request == previewRequest && bitmap != null) {
+                            previewImage.setImageBitmap(bitmap)
+                            previewTitle.text = videoTitle
+                            status.text = "Vídeo listo para descargar."
+                        }
+                    }
+                } catch (e: Exception) {
+                    runOnUiThread {
+                        if (request == previewRequest) {
+                            previewImage.setImageResource(android.R.drawable.ic_media_play)
+                            previewTitle.text = "No se pudo cargar la carátula."
+                            status.text = "Revisa el enlace e inténtalo de nuevo."
+                        }
+                    }
+                }
+            }.start()
+        }
+        previewTask = task
+        previewHandler.postDelayed(task, 850)
     }
 
     private fun startDownload() {
