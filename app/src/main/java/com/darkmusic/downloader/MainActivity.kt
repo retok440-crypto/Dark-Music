@@ -14,6 +14,8 @@ import android.os.Bundle
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
+import android.media.MediaPlayer
+import android.net.Uri
 import android.view.Gravity
 import android.view.View
 import android.widget.*
@@ -39,6 +41,13 @@ class MainActivity : Activity() {
     private val previewHandler = Handler(Looper.getMainLooper())
     @Volatile private var previewRequest = 0
     private var previewTask: Runnable? = null
+    private var mediaPlayer: MediaPlayer? = null
+    private lateinit var libraryContainer: LinearLayout
+    private lateinit var nowPlaying: TextView
+    private lateinit var playPauseButton: Button
+    private lateinit var seekBar: SeekBar
+    private val playerHandler = Handler(Looper.getMainLooper())
+    private var currentTrackName = ""
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -125,6 +134,41 @@ class MainActivity : Activity() {
         rootContainer.addView(Space(this), LinearLayout.LayoutParams(1, dp(12)))
         rootContainer.addView(progress, LinearLayout.LayoutParams(-1, dp(8)))
         rootContainer.addView(status, LinearLayout.LayoutParams(-1, dp(52)))
+
+        val libraryHeading = TextView(this).apply {
+            text = "MI MÚSICA"
+            textSize = 20f
+            setTextColor(Color.rgb(183, 255, 60))
+            gravity = Gravity.CENTER
+            setPadding(0, dp(14), 0, dp(8))
+        }
+        rootContainer.addView(libraryHeading, LinearLayout.LayoutParams(-1, dp(48)))
+        libraryContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        rootContainer.addView(libraryContainer, LinearLayout.LayoutParams(-1, -2))
+        nowPlaying = TextView(this).apply {
+            text = "Selecciona una canción para reproducir"
+            textSize = 13f
+            setTextColor(Color.WHITE)
+            gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(6))
+        }
+        rootContainer.addView(nowPlaying, LinearLayout.LayoutParams(-1, -2))
+        seekBar = SeekBar(this).apply { max = 1000; progress = 0 }
+        rootContainer.addView(seekBar, LinearLayout.LayoutParams(-1, dp(40)))
+        val controls = LinearLayout(this).apply { gravity = Gravity.CENTER }
+        controls.addView(Button(this).apply { text = "ANTERIOR"; setOnClickListener { playAdjacentTrack(-1) } })
+        playPauseButton = Button(this).apply { text = "REPRODUCIR"; setOnClickListener { togglePlayback() } }
+        controls.addView(playPauseButton)
+        controls.addView(Button(this).apply { text = "SIGUIENTE"; setOnClickListener { playAdjacentTrack(1) } })
+        rootContainer.addView(controls, LinearLayout.LayoutParams(-1, dp(52)))
+        seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                if (fromUser) mediaPlayer?.let { if (it.duration > 0) it.seekTo(value * it.duration / 1000) }
+            }
+            override fun onStartTrackingTouch(bar: SeekBar?) {}
+            override fun onStopTrackingTouch(bar: SeekBar?) {}
+        })
+        refreshLibrary()
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -279,6 +323,7 @@ class MainActivity : Activity() {
                     progress.progress = 100
                     status.text = "¡MP3 guardado! Música/DARK MUSIC/$safeName.mp3"
                     downloadButton.isEnabled = true
+                    refreshLibrary()
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -290,6 +335,101 @@ class MainActivity : Activity() {
         }.start()
     }
 
+
+
+    private fun refreshLibrary() {
+        if (!::libraryContainer.isInitialized) return
+        libraryContainer.removeAllViews()
+        val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.TITLE)
+        val selection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "\${MediaStore.Audio.Media.RELATIVE_PATH} = ?" else "\${MediaStore.Audio.Media.DATA} LIKE ?"
+        val arg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Environment.DIRECTORY_MUSIC + "/DARK MUSIC/" else Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC).absolutePath + "/DARK MUSIC/%"
+        var count = 0
+        contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection, selection, arrayOf(arg), "\${MediaStore.Audio.Media.DATE_ADDED} DESC")?.use { cursor ->
+            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
+            val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
+            val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
+            while (cursor.moveToNext()) {
+                count++
+                val id = cursor.getLong(idCol)
+                val name = cursor.getString(titleCol)?.takeIf { it.isNotBlank() } ?: cursor.getString(nameCol) ?: "Canción"
+                val uri = Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString())
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+                row.addView(TextView(this).apply {
+                    text = name; textSize = 14f; setTextColor(Color.WHITE); maxLines = 2
+                    layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+                })
+                row.addView(Button(this).apply { text = "▶"; setOnClickListener { playTrack(uri, name) } })
+                libraryContainer.addView(row)
+            }
+        }
+        if (count == 0) libraryContainer.addView(TextView(this).apply {
+            text = "Todavía no hay canciones. Descarga un MP3 para empezar."
+            setTextColor(Color.LTGRAY); gravity = Gravity.CENTER; setPadding(8, 12, 8, 12)
+        })
+    }
+
+    private fun playTrack(uri: Uri, name: String) {
+        try {
+            mediaPlayer?.release()
+            mediaPlayer = MediaPlayer().apply {
+                setDataSource(this@MainActivity, uri)
+                setOnPreparedListener { player ->
+                    player.start()
+                    currentTrackName = name
+                    nowPlaying.text = "REPRODUCIENDO: $name"
+                    playPauseButton.text = "PAUSAR"
+                    updateSeekBar()
+                }
+                setOnCompletionListener { playPauseButton.text = "REPRODUCIR"; seekBar.progress = 0 }
+                setOnErrorListener { _, _, _ -> nowPlaying.text = "No se pudo reproducir este MP3."; playPauseButton.text = "REPRODUCIR"; true }
+                prepareAsync()
+            }
+            nowPlaying.text = "Cargando: $name"
+        } catch (e: Exception) {
+            nowPlaying.text = "Error al abrir MP3: \${e.message ?: "desconocido"}"
+        }
+    }
+
+    private fun togglePlayback() {
+        val player = mediaPlayer
+        if (player == null) { nowPlaying.text = "Elige una canción de MI MÚSICA."; return }
+        if (player.isPlaying) { player.pause(); playPauseButton.text = "REPRODUCIR" }
+        else { player.start(); playPauseButton.text = "PAUSAR"; updateSeekBar() }
+    }
+
+    private fun updateSeekBar() {
+        val player = mediaPlayer ?: return
+        if (player.isPlaying) {
+            if (player.duration > 0) seekBar.progress = player.currentPosition * 1000 / player.duration
+            playerHandler.postDelayed({ updateSeekBar() }, 500)
+        }
+    }
+
+    private fun playAdjacentTrack(direction: Int) {
+        val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.TITLE)
+        val selection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "\${MediaStore.Audio.Media.RELATIVE_PATH} = ?" else "\${MediaStore.Audio.Media.DATA} LIKE ?"
+        val arg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Environment.DIRECTORY_MUSIC + "/DARK MUSIC/" else Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC).absolutePath + "/DARK MUSIC/%"
+        val tracks = mutableListOf<Pair<Uri, String>>()
+        contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection, selection, arrayOf(arg), "\${MediaStore.Audio.Media.DATE_ADDED} ASC")?.use { cursor ->
+            while (cursor.moveToNext()) {
+                val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID))
+                val title = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE))?.takeIf { it.isNotBlank() }
+                    ?: cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME))
+                tracks.add(Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString()) to title)
+            }
+        }
+        if (tracks.isEmpty()) return
+        val current = tracks.indexOfFirst { it.second == currentTrackName }
+        val next = if (current < 0) 0 else (current + direction + tracks.size) % tracks.size
+        playTrack(tracks[next].first, tracks[next].second)
+    }
+
+    override fun onDestroy() {
+        playerHandler.removeCallbacksAndMessages(null)
+        mediaPlayer?.release()
+        mediaPlayer = null
+        super.onDestroy()
+    }
 
     private fun publishToMusicFolder(source: File, displayName: String) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
