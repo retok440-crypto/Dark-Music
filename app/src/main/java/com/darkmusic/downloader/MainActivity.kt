@@ -114,17 +114,17 @@ class MainActivity : Activity() {
         }
 
         rootContainer.addView(title, LinearLayout.LayoutParams(-1, dp(48)))
-        root.addView(subtitle, LinearLayout.LayoutParams(-1, dp(25)))
-        root.addView(Space(this), LinearLayout.LayoutParams(1, dp(12)))
-        root.addView(previewFrame, LinearLayout.LayoutParams(-1, dp(221)))
-        root.addView(previewTitle, LinearLayout.LayoutParams(-1, dp(58)))
-        root.addView(Space(this), LinearLayout.LayoutParams(1, dp(8)))
-        root.addView(urlInput, LinearLayout.LayoutParams(-1, dp(54)))
-        root.addView(Space(this), LinearLayout.LayoutParams(1, dp(12)))
-        root.addView(downloadButton, LinearLayout.LayoutParams(-1, dp(54)))
-        root.addView(Space(this), LinearLayout.LayoutParams(1, dp(12)))
-        root.addView(progress, LinearLayout.LayoutParams(-1, dp(8)))
-        root.addView(status, LinearLayout.LayoutParams(-1, dp(52)))
+        rootContainer.addView(subtitle, LinearLayout.LayoutParams(-1, dp(25)))
+        rootContainer.addView(Space(this), LinearLayout.LayoutParams(1, dp(12)))
+        rootContainer.addView(previewFrame, LinearLayout.LayoutParams(-1, dp(221)))
+        rootContainer.addView(previewTitle, LinearLayout.LayoutParams(-1, dp(58)))
+        rootContainer.addView(Space(this), LinearLayout.LayoutParams(1, dp(8)))
+        rootContainer.addView(urlInput, LinearLayout.LayoutParams(-1, dp(54)))
+        rootContainer.addView(Space(this), LinearLayout.LayoutParams(1, dp(12)))
+        rootContainer.addView(downloadButton, LinearLayout.LayoutParams(-1, dp(54)))
+        rootContainer.addView(Space(this), LinearLayout.LayoutParams(1, dp(12)))
+        rootContainer.addView(progress, LinearLayout.LayoutParams(-1, dp(8)))
+        rootContainer.addView(status, LinearLayout.LayoutParams(-1, dp(52)))
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
