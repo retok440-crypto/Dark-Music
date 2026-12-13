@@ -1,6 +1,27 @@
 import json, os
 import yt_dlp
 
+
+def preview_video(url):
+    opts = {
+        "quiet": True,
+        "no_warnings": True,
+        "skip_download": True,
+        "noplaylist": True,
+    }
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(url, download=False)
+    thumbnails = info.get("thumbnails") or []
+    thumbnail = info.get("thumbnail") or ""
+    if thumbnails:
+        usable = [item for item in thumbnails if item.get("url")]
+        if usable:
+            thumbnail = usable[-1].get("url") or thumbnail
+    return json.dumps({
+        "title": info.get("title") or "Vídeo",
+        "thumbnail": thumbnail,
+    }, ensure_ascii=False)
+
 def download_audio(url, output_dir):
     os.makedirs(output_dir, exist_ok=True)
     for name in os.listdir(output_dir):
