@@ -1,8 +1,12 @@
 package com.darkmusic.downloader
 
 import android.app.Activity
+import android.content.ContentValues
 import android.graphics.Color
 import android.os.Bundle
+import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.view.Gravity
 import android.view.View
 import android.widget.*
@@ -106,7 +110,7 @@ class MainActivity : Activity() {
                 val thumb = data.optString("thumbnail", "")
                 val titleText = data.optString("title", "Audio")
                 val safeName = titleText.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().take(70).ifEmpty { "Audio" }
-                val output = File(outDir, "$safeName.mp3")
+                val output = File(cacheDir, "$safeName-${System.currentTimeMillis()}.mp3")
                 val command = buildString {
                     append("-y -i ").append(quote(audio))
                     if (thumb.isNotBlank() && File(thumb).exists()) {
@@ -130,10 +134,12 @@ class MainActivity : Activity() {
                 if (!latch.await(15, TimeUnit.MINUTES) || !success || !output.exists() || output.length() == 0L) {
                     throw RuntimeException("No se pudo convertir el audio a MP3.")
                 }
+                publishToMusicFolder(output, "$safeName.mp3")
+                output.delete()
                 runOnUiThread {
                     progress.isIndeterminate = false
                     progress.progress = 100
-                    status.text = "MP3 descargado. Guardado en Música/DARK MUSIC (carpeta privada de la app)."
+                    status.text = "¡MP3 guardado! Música/DARK MUSIC/$safeName.mp3"
                     downloadButton.isEnabled = true
                 }
             } catch (e: Exception) {
@@ -144,6 +150,40 @@ class MainActivity : Activity() {
                 }
             }
         }.start()
+    }
+
+
+    private fun publishToMusicFolder(source: File, displayName: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val values = ContentValues().apply {
+                put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
+                put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
+                put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/DARK MUSIC")
+                put(MediaStore.Audio.Media.IS_PENDING, 1)
+            }
+            val resolver = contentResolver
+            val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
+                ?: error("Android no permitió crear el MP3 en Música/DARK MUSIC.")
+            try {
+                resolver.openOutputStream(uri)?.use { output ->
+                    source.inputStream().use { input -> input.copyTo(output) }
+                } ?: error("No se pudo escribir el archivo MP3.")
+                val ready = ContentValues().apply {
+                    put(MediaStore.Audio.Media.IS_PENDING, 0)
+                }
+                resolver.update(uri, ready, null, null)
+            } catch (e: Exception) {
+                resolver.delete(uri, null, null)
+                throw e
+            }
+        } else {
+            val folder = File(
+                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
+                "DARK MUSIC"
+            )
+            if (!folder.exists() && !folder.mkdirs()) error("No se pudo crear Música/DARK MUSIC.")
+            source.copyTo(File(folder, displayName), overwrite = true)
+        }
     }
 
     private fun quote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
