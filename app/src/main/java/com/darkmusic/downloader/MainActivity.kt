@@ -341,10 +341,10 @@ class MainActivity : Activity() {
         if (!::libraryContainer.isInitialized) return
         libraryContainer.removeAllViews()
         val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.TITLE)
-        val selection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "\${MediaStore.Audio.Media.RELATIVE_PATH} = ?" else "\${MediaStore.Audio.Media.DATA} LIKE ?"
+        val selection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "${MediaStore.Audio.Media.RELATIVE_PATH} = ?" else "${MediaStore.Audio.Media.DATA} LIKE ?"
         val arg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Environment.DIRECTORY_MUSIC + "/DARK MUSIC/" else Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC).absolutePath + "/DARK MUSIC/%"
         var count = 0
-        contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection, selection, arrayOf(arg), "\${MediaStore.Audio.Media.DATE_ADDED} DESC")?.use { cursor ->
+        contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection, selection, arrayOf(arg), "${MediaStore.Audio.Media.DATE_ADDED} DESC")?.use { cursor ->
             val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
             val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
             val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
@@ -407,10 +407,10 @@ class MainActivity : Activity() {
 
     private fun playAdjacentTrack(direction: Int) {
         val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.TITLE)
-        val selection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "\${MediaStore.Audio.Media.RELATIVE_PATH} = ?" else "\${MediaStore.Audio.Media.DATA} LIKE ?"
+        val selection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "${MediaStore.Audio.Media.RELATIVE_PATH} = ?" else "${MediaStore.Audio.Media.DATA} LIKE ?"
         val arg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Environment.DIRECTORY_MUSIC + "/DARK MUSIC/" else Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC).absolutePath + "/DARK MUSIC/%"
         val tracks = mutableListOf<Pair<Uri, String>>()
-        contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection, selection, arrayOf(arg), "\${MediaStore.Audio.Media.DATE_ADDED} ASC")?.use { cursor ->
+        contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection, selection, arrayOf(arg), "${MediaStore.Audio.Media.DATE_ADDED} ASC")?.use { cursor ->
             while (cursor.moveToNext()) {
                 val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID))
                 val title = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE))?.takeIf { it.isNotBlank() }
