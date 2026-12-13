@@ -386,7 +386,7 @@ class MainActivity : Activity() {
             }
             nowPlaying.text = "Cargando: $name"
         } catch (e: Exception) {
-            nowPlaying.text = "Error al abrir MP3: \${e.message ?: "desconocido"}"
+            nowPlaying.text = "Error al abrir MP3: ${e.message ?: "desconocido"}"
         }
     }
 
