@@ -5,6 +5,7 @@ import android.content.ContentValues
 import android.graphics.Color
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
+import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.text.Editable
@@ -34,6 +35,7 @@ class MainActivity : Activity() {
     private lateinit var downloadButton: Button
     private lateinit var previewImage: ImageView
     private lateinit var previewTitle: TextView
+    private lateinit var rootContainer: LinearLayout
     private val previewHandler = Handler(Looper.getMainLooper())
     @Volatile private var previewRequest = 0
     private var previewTask: Runnable? = null
@@ -45,7 +47,7 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
-        val root = LinearLayout(this).apply {
+        rootContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(22, 22, 22, 22)
             setBackgroundColor(Color.rgb(9, 11, 15))
@@ -111,7 +113,7 @@ class MainActivity : Activity() {
             setPadding(4, 8, 4, 8)
         }
 
-        root.addView(title, LinearLayout.LayoutParams(-1, dp(48)))
+        rootContainer.addView(title, LinearLayout.LayoutParams(-1, dp(48)))
         root.addView(subtitle, LinearLayout.LayoutParams(-1, dp(25)))
         root.addView(Space(this), LinearLayout.LayoutParams(1, dp(12)))
         root.addView(previewFrame, LinearLayout.LayoutParams(-1, dp(221)))
@@ -126,7 +128,7 @@ class MainActivity : Activity() {
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
-            addView(root)
+            addView(rootContainer)
             setBackgroundColor(Color.rgb(9, 11, 15))
         }
         setContentView(scroll)
@@ -140,6 +142,38 @@ class MainActivity : Activity() {
         })
     }
 
+
+    // Extrae el tono dominante de la carátula y crea un fondo oscuro degradado.
+    private fun applyCoverColors(bitmap: Bitmap) {
+        val sample = Bitmap.createScaledBitmap(bitmap, 32, 32, true)
+        var red = 0L
+        var green = 0L
+        var blue = 0L
+        var count = 0L
+        for (y in 0 until sample.height) {
+            for (x in 0 until sample.width) {
+                val pixel = sample.getPixel(x, y)
+                red += Color.red(pixel)
+                green += Color.green(pixel)
+                blue += Color.blue(pixel)
+                count++
+            }
+        }
+        if (count == 0L) return
+        val r = (red / count).toInt()
+        val g = (green / count).toInt()
+        val b = (blue / count).toInt()
+        sample.recycle()
+
+        // Mantiene el color reconocible, pero lo oscurece para que el texto sea legible.
+        val top = Color.rgb((r * 0.42f).toInt(), (g * 0.42f).toInt(), (b * 0.42f).toInt())
+        val bottom = Color.rgb((r * 0.12f).toInt(), (g * 0.12f).toInt(), (b * 0.12f).toInt())
+        rootContainer.background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(top, bottom, Color.rgb(9, 11, 15))
+        )
+    }
+
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     private fun schedulePreview(url: String) {
@@ -147,6 +181,7 @@ class MainActivity : Activity() {
         val request = ++previewRequest
         if (url.isBlank()) {
             previewImage.setImageResource(android.R.drawable.ic_media_play)
+            rootContainer.setBackgroundColor(Color.rgb(9, 11, 15))
             previewTitle.text = "La carátula del vídeo aparecerá aquí al pegar el enlace."
             status.text = "Pega un enlace para ver la carátula."
             return
@@ -172,6 +207,7 @@ class MainActivity : Activity() {
                     runOnUiThread {
                         if (request == previewRequest && bitmap != null) {
                             previewImage.setImageBitmap(bitmap)
+                            applyCoverColors(bitmap)
                             previewTitle.text = videoTitle
                             status.text = "Vídeo listo para descargar."
                         }
