@@ -297,7 +297,7 @@ class MainActivity : Activity() {
         downloaderTab = TextView(this).apply {
             text = "⇩  DESCARGADOR"; textSize = 13f; gravity = Gravity.CENTER
             setTextColor(Color.rgb(183, 255, 60))
-            setOnClickListener { showTab(false) }
+            setOnClickListener { showTab(0) }
         }
         playerTab = TextView(this).apply {
             text = "♫  REPRODUCTOR"; textSize = 13f; gravity = Gravity.CENTER
@@ -676,7 +676,7 @@ class MainActivity : Activity() {
                     durationLabel.text = formatTime(player.duration)
                     updateSeekBar()
                     loadTrackArtwork(uri)
-                    showTab(true)
+                    showTab(1)
                 }
                 setOnCompletionListener {
                     seekBar.progress = 0
