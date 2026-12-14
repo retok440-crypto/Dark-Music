@@ -221,8 +221,10 @@ class MainActivity : Activity() {
             layoutParams = LinearLayout.LayoutParams(0, dp(76), 1f)
         })
         playPauseButton = Button(this).apply {
-            text = "▶"; textSize = 25f; setTextColor(Color.WHITE)
+            text = "▶"; textSize = 40f; setTextColor(Color.WHITE)
             setBackgroundColor(Color.TRANSPARENT); isAllCaps = false
+            minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
+            contentDescription = "Reproducir"
             setOnClickListener { togglePlayback() }
         }
         controls.addView(playPauseButton, LinearLayout.LayoutParams(0, dp(76), 1.2f))
@@ -672,7 +674,7 @@ class MainActivity : Activity() {
                     nowPlaying.text = name
                     refreshActionIcons()
                     artistLabel.text = "DARK MUSIC"
-                    playPauseButton.text = "Ⅱ"
+                    playPauseButton.text = "Ⅱ"; playPauseButton.contentDescription = "Pausar"
                     durationLabel.text = formatTime(player.duration)
                     updateSeekBar()
                     loadTrackArtwork(uri)
@@ -685,10 +687,10 @@ class MainActivity : Activity() {
                     } else if (playbackQueue.isNotEmpty() || repeatMode == 1 || shuffleEnabled) {
                         playAdjacentTrack(1)
                     } else {
-                        playPauseButton.text = "▶"
+                        playPauseButton.text = "▶"; playPauseButton.contentDescription = "Reproducir"
                     }
                 }
-                setOnErrorListener { _, _, _ -> nowPlaying.text = "No se pudo reproducir este MP3."; playPauseButton.text = "REPRODUCIR"; true }
+                setOnErrorListener { _, _, _ -> nowPlaying.text = "No se pudo reproducir este MP3."; playPauseButton.text = "▶"; playPauseButton.contentDescription = "Reproducir"; true }
                 prepareAsync()
             }
             playerReady = false
@@ -828,7 +830,7 @@ class MainActivity : Activity() {
         val player = mediaPlayer
         if (player == null) { nowPlaying.text = "Elige una canción de MI MÚSICA."; return }
         if (player.isPlaying) { player.pause(); playPauseButton.text = "REPRODUCIR" }
-        else { player.start(); playPauseButton.text = "PAUSAR"; updateSeekBar() }
+        else { player.start(); playPauseButton.text = "Ⅱ"; playPauseButton.contentDescription = "Pausar"; updateSeekBar() }
     }
 
     private fun updateSeekBar() {
