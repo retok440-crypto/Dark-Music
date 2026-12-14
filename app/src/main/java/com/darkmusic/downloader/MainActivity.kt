@@ -62,6 +62,8 @@ class MainActivity : Activity() {
     private var mediaPlayer: MediaPlayer? = null
     private lateinit var libraryContainer: LinearLayout
     private lateinit var nowPlaying: TextView
+    private lateinit var titleViewport: FrameLayout
+    private var titleScrollAnimator: ValueAnimator? = null
     private lateinit var playPauseButton: Button
     private lateinit var seekBar: SeekBar
     private val playerHandler = Handler(Looper.getMainLooper())
@@ -187,7 +189,13 @@ class MainActivity : Activity() {
         nowPlaying = TextView(this).apply {
             text = "Selecciona una canción"; textSize = 21f
             setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            maxLines = 2; setPadding(0, dp(20), 0, dp(3))
+            maxLines = 8; includeFontPadding = false
+            setPadding(dp(4), dp(4), dp(4), dp(4))
+        }
+        titleViewport = FrameLayout(this).apply {
+            clipChildren = true
+            clipToPadding = true
+            addView(nowPlaying, FrameLayout.LayoutParams(-1, -2, Gravity.TOP))
         }
         artistLabel = TextView(this).apply {
             text = "DARK MUSIC"; textSize = 14f; setTextColor(Color.LTGRAY)
@@ -263,7 +271,7 @@ class MainActivity : Activity() {
         playerRoot.addView(playerHeader, LinearLayout.LayoutParams(-1, dp(32)))
         playerRoot.addView(artFrame, LinearLayout.LayoutParams(-1, dp(300)))
         // Fixed-height metadata slots keep all playback controls anchored.
-        playerRoot.addView(nowPlaying, LinearLayout.LayoutParams(-1, dp(72)))
+        playerRoot.addView(titleViewport, LinearLayout.LayoutParams(-1, dp(72)))
         playerRoot.addView(artistLabel, LinearLayout.LayoutParams(-1, dp(30)))
         playerRoot.addView(actions, LinearLayout.LayoutParams(-1, dp(42)))
         playerRoot.addView(timeline, LinearLayout.LayoutParams(-1, dp(44)))
@@ -686,6 +694,44 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun readTrackArtist(uri: Uri): String {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(this, uri)
+            retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                ?.trim()?.takeIf { it.isNotEmpty() } ?: "Sin artista"
+        } catch (_: Exception) {
+            "Sin artista"
+        } finally {
+            try { retriever.release() } catch (_: Exception) {}
+        }
+    }
+
+    private fun animateLongTitleVertically() {
+        titleScrollAnimator?.cancel()
+        nowPlaying.translationY = 0f
+        titleViewport.post {
+            nowPlaying.measure(
+                View.MeasureSpec.makeMeasureSpec(titleViewport.width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+            )
+            val contentHeight = nowPlaying.measuredHeight
+            nowPlaying.layout(0, 0, titleViewport.width, contentHeight)
+            val overflow = contentHeight - titleViewport.height
+            if (overflow > dp(4)) {
+                titleScrollAnimator = ValueAnimator.ofFloat(0f, -overflow.toFloat()).apply {
+                    duration = (2200L + overflow * 8L).coerceAtMost(5200L)
+                    repeatMode = ValueAnimator.REVERSE
+                    repeatCount = ValueAnimator.INFINITE
+                    addUpdateListener { animator ->
+                        nowPlaying.translationY = animator.animatedValue as Float
+                    }
+                    start()
+                }
+            }
+        }
+    }
+
     private fun playTrack(uri: Uri, name: String) {
         try {
             mediaPlayer?.release()
@@ -697,8 +743,9 @@ class MainActivity : Activity() {
                     currentTrackName = name
                     currentTrackUri = uri
                     nowPlaying.text = name
+                    animateLongTitleVertically()
                     refreshActionIcons()
-                    artistLabel.text = "DARK MUSIC"
+                    artistLabel.text = readTrackArtist(uri)
                     playPauseButton.text = "Ⅱ"; playPauseButton.contentDescription = "Pausar"
                     durationLabel.text = formatTime(player.duration)
                     updateSeekBar()
@@ -720,6 +767,7 @@ class MainActivity : Activity() {
             }
             playerReady = false
             nowPlaying.text = "Cargando: $name"
+            animateLongTitleVertically()
         } catch (e: Exception) {
             nowPlaying.text = "Error al abrir MP3: ${e.message ?: "desconocido"}"
         }
@@ -950,6 +998,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         playerHandler.removeCallbacksAndMessages(null)
+        titleScrollAnimator?.cancel()
         mediaPlayer?.release()
         mediaPlayer = null
         super.onDestroy()
