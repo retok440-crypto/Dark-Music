@@ -249,7 +249,7 @@ class MainActivity : Activity() {
             setPadding(0, dp(10), 0, dp(6))
         }
         libraryToggleButton = TextView(this).apply {
-            text = "⌄"; textSize = 25f; gravity = Gravity.CENTER
+            text = "-"; textSize = 30f; gravity = Gravity.CENTER
             setTextColor(Color.WHITE); contentDescription = "Ocultar lista de Mi música"
             isClickable = true; isFocusable = true
             setOnClickListener {
@@ -262,8 +262,9 @@ class MainActivity : Activity() {
         libraryContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         playerRoot.addView(playerHeader, LinearLayout.LayoutParams(-1, dp(32)))
         playerRoot.addView(artFrame, LinearLayout.LayoutParams(-1, dp(300)))
-        playerRoot.addView(nowPlaying, LinearLayout.LayoutParams(-1, -2))
-        playerRoot.addView(artistLabel, LinearLayout.LayoutParams(-1, -2))
+        // Fixed-height metadata slots keep all playback controls anchored.
+        playerRoot.addView(nowPlaying, LinearLayout.LayoutParams(-1, dp(72)))
+        playerRoot.addView(artistLabel, LinearLayout.LayoutParams(-1, dp(30)))
         playerRoot.addView(actions, LinearLayout.LayoutParams(-1, dp(42)))
         playerRoot.addView(timeline, LinearLayout.LayoutParams(-1, dp(44)))
         playerRoot.addView(controls, LinearLayout.LayoutParams(-1, dp(76)))
@@ -765,7 +766,7 @@ class MainActivity : Activity() {
     private fun toggleLibraryVisibility() {
         libraryVisible = !libraryVisible
         libraryContainer.visibility = if (libraryVisible) View.VISIBLE else View.GONE
-        libraryToggleButton.text = if (libraryVisible) "⌄" else "⌃"
+        libraryToggleButton.text = if (libraryVisible) "-" else "+"
         libraryToggleButton.contentDescription =
             if (libraryVisible) "Ocultar lista de Mi música" else "Mostrar lista de Mi música"
     }
