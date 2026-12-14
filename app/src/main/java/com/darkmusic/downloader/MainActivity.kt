@@ -482,7 +482,8 @@ class MainActivity : Activity() {
                 setOnErrorListener { _, _, _ -> nowPlaying.text = "No se pudo reproducir este MP3."; playPauseButton.text = "REPRODUCIR"; true }
                 prepareAsync()
             }
-            playerReady = false\n            nowPlaying.text = "Cargando: $name"
+            playerReady = false
+            nowPlaying.text = "Cargando: $name"
         } catch (e: Exception) {
             nowPlaying.text = "Error al abrir MP3: ${e.message ?: "desconocido"}"
         }
