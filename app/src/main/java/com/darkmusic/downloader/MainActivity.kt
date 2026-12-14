@@ -12,9 +12,16 @@ import android.provider.DocumentsContract
 import android.graphics.Color
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.LinearGradient
+import android.graphics.Shader
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.text.Editable
 import android.text.TextWatcher
 import android.os.Bundle
@@ -23,6 +30,7 @@ import android.os.Environment
 import android.provider.MediaStore
 import android.media.MediaPlayer
 import android.media.audiofx.Equalizer
+import android.media.audiofx.Visualizer
 import android.media.session.MediaSession
 import android.media.MediaMetadata
 import android.media.session.PlaybackState
@@ -90,6 +98,9 @@ class MainActivity : Activity() {
     private lateinit var libraryToggleButton: TextView
     private var libraryVisible = true
     private var equalizer: Equalizer? = null
+    private var visualizer: Visualizer? = null
+    private var waveBackground: WaveBackgroundDrawable? = null
+    private var pendingVisualizerPermission = false
     private var mediaSession: MediaSession? = null
     private var volumeLevel = 1.0f
     private val notificationId = 7301
@@ -102,6 +113,7 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7304)
         }
+        waveBackground = WaveBackgroundDrawable()
         buildUi()
     }
 
@@ -181,7 +193,7 @@ class MainActivity : Activity() {
         playerRoot = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(22), dp(12), dp(22), dp(12))
-            setBackgroundColor(Color.rgb(18, 23, 30))
+            background = waveBackground
         }
         val playerScroll = ScrollView(this).apply { isFillViewport = true; addView(playerRoot) }
         val playerPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -724,6 +736,151 @@ class MainActivity : Activity() {
 
 
     // Extrae el tono dominante de la carátula y crea un fondo oscuro degradado.
+    private fun attachAudioVisualizer(audioSessionId: Int) {
+        if (Build.VERSION.SDK_INT < 23) return
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            pendingVisualizerPermission = true
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 7310)
+            return
+        }
+        runCatching {
+            releaseAudioVisualizer()
+            val effect = Visualizer(audioSessionId)
+            effect.captureSize = Visualizer.getCaptureSizeRange()[1].coerceAtMost(1024)
+            effect.setDataCaptureListener(object : Visualizer.OnDataCaptureListener {
+                override fun onWaveFormDataCapture(v: Visualizer, waveform: ByteArray, samplingRate: Int) = Unit
+                override fun onFftDataCapture(v: Visualizer, fft: ByteArray, samplingRate: Int) {
+                    var energy = 0.0
+                    var samples = 0
+                    var i = 2
+                    while (i + 1 < fft.size) {
+                        val real = fft[i].toInt()
+                        val imaginary = fft[i + 1].toInt()
+                        energy += kotlin.math.sqrt((real * real + imaginary * imaginary).toDouble())
+                        samples++
+                        i += 2
+                    }
+                    val level = if (samples == 0) 0f else (energy / samples / 90.0).toFloat().coerceIn(0f, 1f)
+                    runOnUiThread { waveBackground?.setAudioLevel(level) }
+                }
+            }, (Visualizer.getMaxCaptureRate() / 2).coerceAtMost(12000), false, true)
+            effect.enabled = true
+            visualizer = effect
+        }
+    }
+
+    private fun releaseAudioVisualizer() {
+        runCatching { visualizer?.enabled = false }
+        runCatching { visualizer?.release() }
+        visualizer = null
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 7310) {
+            pendingVisualizerPermission = false
+            if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
+                mediaPlayer?.let { attachAudioVisualizer(it.audioSessionId) }
+            } else {
+                toast("La animación seguirá activa; sin permiso no reaccionará al audio.")
+            }
+        }
+    }
+
+    private inner class WaveBackgroundDrawable : Drawable(), Runnable {
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val path = Path()
+        private var baseColor = Color.rgb(34, 70, 52)
+        private var deepColor = Color.rgb(7, 13, 17)
+        private var phase = 0f
+        private var audioLevel = 0f
+        private var running = false
+
+        fun setPalette(base: Int, deep: Int) {
+            baseColor = base
+            deepColor = deep
+            invalidateSelf()
+        }
+
+        fun setAudioLevel(level: Float) {
+            audioLevel = (audioLevel * 0.72f + level * 0.28f).coerceIn(0f, 1f)
+        }
+
+        override fun draw(canvas: Canvas) {
+            val b = bounds
+            if (b.isEmpty) return
+            val top = blend(baseColor, Color.BLACK, 0.62f)
+            val middle = blend(baseColor, deepColor, 0.68f)
+            paint.shader = LinearGradient(0f, b.top.toFloat(), 0f, b.bottom.toFloat(),
+                intArrayOf(top, middle, deepColor), null, Shader.TileMode.CLAMP)
+            paint.style = Paint.Style.FILL
+            canvas.drawRect(b, paint)
+            paint.shader = null
+            val height = b.height().toFloat()
+            val width = b.width().toFloat()
+            val strength = 0.10f + audioLevel * 0.23f
+            for (layer in 0..2) {
+                val center = height * (0.43f + layer * 0.19f)
+                val amplitude = height * (strength + layer * 0.025f)
+                path.reset()
+                path.moveTo(0f, height)
+                val step = (width / 36f).coerceAtLeast(1f)
+                var x = 0f
+                while (x <= width + step) {
+                    val wave = kotlin.math.sin((x / width * 6.2f) + phase + layer * 1.35f)
+                    val detail = kotlin.math.sin((x / width * 12.0f) - phase * 0.7f + layer)
+                    val y = center + wave * amplitude + detail * amplitude * 0.22f
+                    path.lineTo(x, y)
+                    x += step
+                }
+                path.lineTo(width, height)
+                path.close()
+                paint.color = blend(baseColor, Color.WHITE, 0.10f + layer * 0.07f)
+                paint.alpha = 45 + layer * 24
+                canvas.drawPath(path, paint)
+            }
+            paint.alpha = 255
+            if (running) {
+                phase += 0.035f + audioLevel * 0.035f
+                scheduleSelf(this, SystemClock.uptimeMillis() + 33L)
+            }
+        }
+
+        override fun run() {
+            invalidateSelf()
+        }
+
+        override fun setAlpha(alpha: Int) { paint.alpha = alpha }
+        override fun setColorFilter(colorFilter: android.graphics.ColorFilter?) { paint.colorFilter = colorFilter }
+        override fun getOpacity(): Int = android.graphics.PixelFormat.OPAQUE
+
+        override fun onBoundsChange(bounds: android.graphics.Rect) {
+            super.onBoundsChange(bounds)
+            if (!running) start()
+        }
+
+        fun start() {
+            if (!running) {
+                running = true
+                scheduleSelf(this, SystemClock.uptimeMillis() + 33L)
+            }
+        }
+
+        fun stop() {
+            running = false
+            unscheduleSelf(this)
+        }
+
+        private fun blend(from: Int, to: Int, amount: Float): Int {
+            val t = amount.coerceIn(0f, 1f)
+            return Color.rgb(
+                (Color.red(from) * (1f - t) + Color.red(to) * t).toInt(),
+                (Color.green(from) * (1f - t) + Color.green(to) * t).toInt(),
+                (Color.blue(from) * (1f - t) + Color.blue(to) * t).toInt()
+            )
+        }
+    }
+
     private fun applyCoverColors(bitmap: Bitmap) {
         val sample = Bitmap.createScaledBitmap(bitmap, 32, 32, true)
         var red = 0L
@@ -745,12 +902,10 @@ class MainActivity : Activity() {
         val b = (blue / count).toInt()
         sample.recycle()
 
-        // Mantiene el color reconocible, pero lo oscurece para que el texto sea legible.
-        val top = Color.rgb((r * 0.42f).toInt(), (g * 0.42f).toInt(), (b * 0.42f).toInt())
-        val bottom = Color.rgb((r * 0.12f).toInt(), (g * 0.12f).toInt(), (b * 0.12f).toInt())
-        playerRoot.background = GradientDrawable(
-            GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(top, bottom, Color.rgb(9, 11, 15))
+        // Conserva la paleta de la carátula en todo el fondo animado.
+        waveBackground?.setPalette(
+            Color.rgb(r, g, b),
+            Color.rgb((r * 0.12f).toInt(), (g * 0.12f).toInt(), (b * 0.12f).toInt())
         )
     }
 
@@ -952,6 +1107,7 @@ class MainActivity : Activity() {
                     playerReady = true
                     player.start()
                     attachEqualizer(player.audioSessionId)
+                    attachAudioVisualizer(player.audioSessionId)
                     currentTrackName = name
                     currentTrackUri = uri
                     nowPlaying.text = name
@@ -1144,7 +1300,7 @@ class MainActivity : Activity() {
                     }
                 } else runOnUiThread {
                     albumArt.setImageResource(android.R.drawable.ic_media_play)
-                    playerRoot.setBackgroundColor(Color.rgb(18, 23, 30))
+                    waveBackground?.setPalette(Color.rgb(35, 40, 48), Color.rgb(9, 11, 15))
                 }
             } catch (_: Exception) {
                 runOnUiThread { albumArt.setImageResource(android.R.drawable.ic_media_play) }
@@ -1230,6 +1386,9 @@ class MainActivity : Activity() {
         mediaSession = null
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(notificationId)
         titleScrollAnimator?.cancel()
+        releaseAudioVisualizer()
+        waveBackground?.stop()
+        waveBackground = null
         mediaPlayer?.release()
         mediaPlayer = null
         super.onDestroy()
