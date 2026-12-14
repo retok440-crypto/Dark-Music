@@ -377,6 +377,197 @@ class MainActivity : Activity() {
         })
     }
 
+    companion object {
+        private const val ACTION_MEDIA_PLAY = "com.darkmusic.downloader.MEDIA_PLAY"
+        private const val ACTION_MEDIA_PAUSE = "com.darkmusic.downloader.MEDIA_PAUSE"
+        private const val ACTION_MEDIA_NEXT = "com.darkmusic.downloader.MEDIA_NEXT"
+        private const val ACTION_MEDIA_PREVIOUS = "com.darkmusic.downloader.MEDIA_PREVIOUS"
+    }
+
+    private fun initializeMediaSession() {
+        mediaSession = MediaSession(this, "DARK MUSIC").apply {
+            setCallback(object : MediaSession.Callback() {
+                override fun onPlay() { runOnUiThread { if (mediaPlayer?.isPlaying != true) togglePlayback() } }
+                override fun onPause() { runOnUiThread { if (mediaPlayer?.isPlaying == true) togglePlayback() } }
+                override fun onSkipToNext() { runOnUiThread { playAdjacentTrack(1) } }
+                override fun onSkipToPrevious() { runOnUiThread { playAdjacentTrack(-1) } }
+            })
+            setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
+            isActive = true
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(NotificationChannel(
+                notificationChannelId, "Reproducción de DARK MUSIC", NotificationManager.IMPORTANCE_LOW
+            ).apply { description = "Controles para la música que está sonando" })
+        }
+    }
+
+    private fun mediaAction(label: String, icon: Int, action: String, requestCode: Int): Notification.Action {
+        val intent = Intent(this, MainActivity::class.java).setAction(action)
+            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val pending = PendingIntent.getActivity(this, requestCode, intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        return Notification.Action.Builder(icon, label, pending).build()
+    }
+
+    private fun updateMediaNotification() {
+        val player = mediaPlayer ?: return
+        val session = mediaSession ?: return
+        val playing = runCatching { player.isPlaying }.getOrDefault(false)
+        session.setMetadata(MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, currentTrackName)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, artistLabel.text?.toString() ?: "Sin artista")
+            .putLong(MediaMetadata.METADATA_KEY_DURATION, runCatching { player.duration.toLong() }.getOrDefault(0L))
+            .build())
+        session.setPlaybackState(PlaybackState.Builder()
+            .setActions(PlaybackState.ACTION_PLAY or PlaybackState.ACTION_PAUSE or
+                PlaybackState.ACTION_SKIP_TO_NEXT or PlaybackState.ACTION_SKIP_TO_PREVIOUS)
+            .setState(if (playing) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED,
+                runCatching { player.currentPosition.toLong() }.getOrDefault(0L), if (playing) 1f else 0f)
+            .build())
+        val openIntent = Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        val content = PendingIntent.getActivity(this, 7300, openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+        val builder = if (Build.VERSION.SDK_INT >= 26) Notification.Builder(this, notificationChannelId)
+            else Notification.Builder(this)
+        val notification = builder
+            .setSmallIcon(android.R.drawable.ic_media_play)
+            .setContentTitle(currentTrackName.ifBlank { "DARK MUSIC" })
+            .setContentText(artistLabel.text?.toString() ?: "Sin artista")
+            .setContentIntent(content)
+            .setVisibility(Notification.VISIBILITY_PUBLIC)
+            .setOngoing(playing)
+            .addAction(mediaAction("Anterior", android.R.drawable.ic_media_previous, ACTION_MEDIA_PREVIOUS, 7301))
+            .addAction(mediaAction(if (playing) "Pausar" else "Reproducir",
+                if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play,
+                if (playing) ACTION_MEDIA_PAUSE else ACTION_MEDIA_PLAY, 7302))
+            .addAction(mediaAction("Siguiente", android.R.drawable.ic_media_next, ACTION_MEDIA_NEXT, 7303))
+            .setStyle(Notification.MediaStyle().setMediaSession(session.sessionToken).setShowActionsInCompactView(0, 1, 2))
+            .build()
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).notify(notificationId, notification)
+    }
+
+    private fun showVolumePopup() {
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(14), dp(20), dp(8))
+            setBackgroundColor(Color.rgb(22, 28, 36))
+        }
+        panel.addView(TextView(this).apply {
+            text = "VOLUMEN DE MÚSICA"; textSize = 14f; setTextColor(Color.rgb(183, 255, 60))
+        })
+        val value = TextView(this).apply {
+            text = "${(volumeLevel * 100).toInt()}%"; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+        }
+        val slider = SeekBar(this).apply {
+            max = 100; progress = (volumeLevel * 100).toInt()
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(183, 255, 60))
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.rgb(183, 255, 60))
+        }
+        slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
+                if (fromUser) {
+                    volumeLevel = progress / 100f
+                    mediaPlayer?.setVolume(volumeLevel, volumeLevel)
+                    value.text = "$progress%"
+                }
+            }
+            override fun onStartTrackingTouch(bar: SeekBar?) {}
+            override fun onStopTrackingTouch(bar: SeekBar?) {}
+        })
+        panel.addView(value)
+        panel.addView(slider, LinearLayout.LayoutParams(-1, dp(44)))
+        android.app.AlertDialog.Builder(this).setView(panel).setNegativeButton("Cerrar", null).show()
+    }
+
+    private fun attachEqualizer(audioSessionId: Int) {
+        try {
+            equalizer?.release()
+            equalizer = Equalizer(0, audioSessionId).apply {
+                enabled = true
+                val prefs = getSharedPreferences("dark_music_equalizer", MODE_PRIVATE)
+                for (band in 0 until numberOfBands.toInt()) {
+                    setBandLevel(band.toShort(), prefs.getInt("band_$band", 0).toShort())
+                }
+            }
+        } catch (_: Exception) {
+            equalizer = null
+            toast("El ecualizador no está disponible en este dispositivo.")
+        }
+    }
+
+    private fun showEqualizerPanel() {
+        val eq = equalizer ?: run {
+            toast(if (mediaPlayer == null) "Reproduce una canción para activar el ecualizador."
+                else "El ecualizador no está disponible en este dispositivo.")
+            return
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(8))
+            setBackgroundColor(Color.rgb(18, 23, 30))
+        }
+        panel.addView(TextView(this).apply {
+            text = "ECUALIZADOR"; textSize = 17f; setTextColor(Color.rgb(183, 255, 60))
+        })
+        val range = eq.bandLevelRange
+        val minLevel = range[0].toInt()
+        val maxLevel = range[1].toInt()
+        val sliders = mutableListOf<SeekBar>()
+        for (band in 0 until eq.numberOfBands.toInt()) {
+            val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+            val hz = eq.getCenterFreq(band.toShort()) / 1000
+            row.addView(TextView(this).apply {
+                text = if (hz >= 1000) "${hz / 1000} kHz" else "${hz} Hz"
+                setTextColor(Color.WHITE); textSize = 12f
+            }, LinearLayout.LayoutParams(dp(58), dp(42)))
+            val slider = SeekBar(this).apply {
+                max = maxLevel - minLevel
+                progress = eq.getBandLevel(band.toShort()).toInt() - minLevel
+                progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(183, 255, 60))
+                thumbTintList = android.content.res.ColorStateList.valueOf(Color.rgb(183, 255, 60))
+            }
+            slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    if (fromUser) {
+                        val level = value + minLevel
+                        runCatching { eq.setBandLevel(band.toShort(), level.toShort()) }
+                        getSharedPreferences("dark_music_equalizer", MODE_PRIVATE).edit()
+                            .putInt("band_$band", level).apply()
+                    }
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+            row.addView(slider, LinearLayout.LayoutParams(0, dp(42), 1f))
+            panel.addView(row)
+            sliders.add(slider)
+        }
+        val presetNames = listOf("Personalizado", "Normal", "Rock", "Pop", "Jazz", "Clásica", "Dance")
+        panel.addView(Spinner(this).apply {
+            adapter = ArrayAdapter(this@MainActivity, android.R.layout.simple_spinner_dropdown_item, presetNames)
+            setSelection(0)
+            onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                override fun onNothingSelected(parent: android.widget.AdapterView<*>?) {}
+                override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    if (position == 0) return
+                    val preset = (0 until eq.numberOfPresets.toInt()).firstOrNull {
+                        eq.getPresetName(it.toShort()).equals(presetNames[position], ignoreCase = true)
+                    } ?: (position - 1).coerceAtMost((eq.numberOfPresets - 1).toInt())
+                    runCatching { eq.usePreset(preset.toShort()) }
+                    for (band in 0 until eq.numberOfBands.toInt()) {
+                        val level = eq.getBandLevel(band.toShort()).toInt()
+                        getSharedPreferences("dark_music_equalizer", MODE_PRIVATE).edit()
+                            .putInt("band_$band", level).apply()
+                        sliders[band].progress = level - minLevel
+                    }
+                }
+            }
+        })
+        android.app.AlertDialog.Builder(this).setView(panel).setPositiveButton("Listo", null).show()
+    }
+
     private fun showTab(selected: Int) {
         if (selected !in 0..2) return
         currentTabIndex = selected
