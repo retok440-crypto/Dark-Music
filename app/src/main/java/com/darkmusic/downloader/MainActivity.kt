@@ -103,6 +103,9 @@ class MainActivity : Activity() {
     private var pendingVisualizerPermission = false
     private var mediaSession: MediaSession? = null
     private var volumeLevel = 1.0f
+    private val settingsPrefs by lazy { getSharedPreferences("dark_music_settings", MODE_PRIVATE) }
+    private val settingsHandler = Handler(Looper.getMainLooper())
+    private var sleepTimerTask: Runnable? = null
     private val notificationId = 7301
     private val notificationChannelId = "dark_music_playback"
 
@@ -115,6 +118,8 @@ class MainActivity : Activity() {
         }
         waveBackground = WaveBackgroundDrawable()
         buildUi()
+        if (settingsPrefs.getBoolean("keep_screen_on", false)) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (!settingsPrefs.getBoolean("animate_waves", true)) waveBackground?.stop()
     }
 
     private fun buildUi() {
@@ -198,11 +203,23 @@ class MainActivity : Activity() {
         val playerScroll = ScrollView(this).apply { isFillViewport = true; addView(playerRoot) }
         val playerPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         playerPage.addView(playerScroll, LinearLayout.LayoutParams(-1, 0, 1f))
-        val playerHeader = TextView(this).apply {
-            text = "REPRODUCTOR"; textSize = 13f; letterSpacing = 0.18f
-            setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
-            setPadding(0, dp(4), 0, dp(14))
+        val playerHeader = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
         }
+        playerHeader.addView(TextView(this).apply {
+            text = "REPRODUCTOR"; textSize = 13f; letterSpacing = 0.18f
+            setTextColor(Color.LTGRAY); gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(4), 0, dp(14))
+        }, LinearLayout.LayoutParams(0, dp(38), 1f))
+        val playerMenuButton = TextView(this).apply {
+            text = "⋮"; textSize = 30f; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); contentDescription = "Abrir ajustes y opciones"
+            isClickable = true; isFocusable = true
+            setPadding(dp(12), 0, dp(4), dp(8))
+            setOnClickListener { showPlayerOptions(this) }
+        }
+        playerHeader.addView(playerMenuButton, LinearLayout.LayoutParams(dp(44), dp(40)))
         albumArt = ImageView(this).apply {
             setImageResource(android.R.drawable.ic_media_play)
             scaleType = ImageView.ScaleType.CENTER_CROP
@@ -300,7 +317,7 @@ class MainActivity : Activity() {
         libraryHeading.addView(libraryTitle, LinearLayout.LayoutParams(0, dp(42), 1f))
         libraryHeading.addView(libraryToggleButton, LinearLayout.LayoutParams(dp(48), dp(42)))
         libraryContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        playerRoot.addView(playerHeader, LinearLayout.LayoutParams(-1, dp(32)))
+        playerRoot.addView(playerHeader, LinearLayout.LayoutParams(-1, dp(40)))
         playerRoot.addView(artFrame, LinearLayout.LayoutParams(-1, dp(300)))
         // Fixed-height metadata slots keep all playback controls anchored.
         playerRoot.addView(titleViewport, LinearLayout.LayoutParams(-1, dp(72)))
@@ -1237,6 +1254,110 @@ class MainActivity : Activity() {
         toast("Añadida a la cola (${playbackQueue.size}).")
     }
 
+    private fun showPlayerOptions(anchor: View) {
+        val menu = PopupMenu(this, anchor)
+        menu.menu.add("Ecualizador").setOnMenuItemClickListener { showEqualizerPanel(); true }
+        menu.menu.add("Temporizador para dormir").setOnMenuItemClickListener { showSleepTimerDialog(); true }
+        menu.menu.add("Escanear biblioteca").setOnMenuItemClickListener { refreshLibrary(); toast("Biblioteca actualizada."); true }
+        menu.menu.add("Ajustes").setOnMenuItemClickListener { showPlayerSettings(); true }
+        menu.menu.add("Ayuda e información").setOnMenuItemClickListener {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("DARK MUSIC")
+                .setMessage("Reproductor y descargador de música.\n\nUsa el ecualizador para ajustar el sonido, el temporizador para detener la reproducción automáticamente y Escanear para actualizar tus carpetas.")
+                .setPositiveButton("Entendido", null).show()
+            true
+        }
+        menu.menu.add("Cerrar aplicación").setOnMenuItemClickListener {
+            finish()
+            true
+        }
+        menu.show()
+    }
+
+    private fun showSleepTimerDialog() {
+        val input = EditText(this).apply {
+            inputType = android.text.InputType.TYPE_CLASS_NUMBER
+            hint = "Minutos"
+            setText("30")
+            setSelection(text.length)
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(14), dp(22), dp(4))
+            addView(TextView(this@MainActivity).apply {
+                text = "La música se pausará al terminar el tiempo."
+                setTextColor(Color.LTGRAY); textSize = 14f
+            })
+            addView(input, LinearLayout.LayoutParams(-1, dp(52)))
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Temporizador para dormir")
+            .setView(content)
+            .setPositiveButton("Iniciar") { _, _ ->
+                val minutes = input.text.toString().toIntOrNull()
+                if (minutes == null || minutes !in 1..720) {
+                    toast("Introduce entre 1 y 720 minutos.")
+                } else {
+                    sleepTimerTask?.let { settingsHandler.removeCallbacks(it) }
+                    sleepTimerTask = Runnable {
+                        mediaPlayer?.let { player ->
+                            if (player.isPlaying) player.pause()
+                            if (::playPauseButton.isInitialized) {
+                                playPauseButton.setImageResource(R.drawable.ic_play)
+                                playPauseButton.contentDescription = "Reproducir"
+                            }
+                            updateMediaNotification()
+                        }
+                        toast("Temporizador terminado. Música pausada.")
+                        sleepTimerTask = null
+                    }
+                    settingsHandler.postDelayed(sleepTimerTask!!, minutes * 60_000L)
+                    toast("Temporizador activado: $minutes min.")
+                }
+            }
+            .setNeutralButton("Cancelar temporizador") { _, _ ->
+                sleepTimerTask?.let { settingsHandler.removeCallbacks(it) }
+                sleepTimerTask = null
+                toast("Temporizador cancelado.")
+            }
+            .setNegativeButton("Cerrar", null)
+            .show()
+    }
+
+    private fun showPlayerSettings() {
+        val keepScreen = android.widget.CheckBox(this).apply {
+            text = "Mantener pantalla encendida durante la reproducción"
+            setTextColor(Color.WHITE)
+            isChecked = settingsPrefs.getBoolean("keep_screen_on", false)
+        }
+        val animateWaves = android.widget.CheckBox(this).apply {
+            text = "Animar el fondo con ondas"
+            setTextColor(Color.WHITE)
+            isChecked = settingsPrefs.getBoolean("animate_waves", true)
+        }
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(8), dp(18), dp(4))
+            addView(keepScreen)
+            addView(animateWaves)
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Ajustes del reproductor")
+            .setView(content)
+            .setPositiveButton("Guardar") { _, _ ->
+                settingsPrefs.edit()
+                    .putBoolean("keep_screen_on", keepScreen.isChecked)
+                    .putBoolean("animate_waves", animateWaves.isChecked)
+                    .apply()
+                if (keepScreen.isChecked) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                if (animateWaves.isChecked) waveBackground?.start() else waveBackground?.stop()
+                toast("Ajustes guardados.")
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
     private fun showMoreOptions(anchor: View) {
         val menu = PopupMenu(this, anchor)
         menu.menu.add("Ver cola (${playbackQueue.size})").setOnMenuItemClickListener {
@@ -1380,6 +1501,8 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         playerHandler.removeCallbacksAndMessages(null)
+        sleepTimerTask?.let { settingsHandler.removeCallbacks(it) }
+        sleepTimerTask = null
         equalizer?.release()
         equalizer = null
         mediaSession?.release()
