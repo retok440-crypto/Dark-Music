@@ -1,6 +1,7 @@
 package com.darkmusic.downloader
 
 import android.app.Activity
+import android.animation.ValueAnimator
 import android.content.ContentValues
 import android.content.Intent
 import android.provider.DocumentsContract
@@ -76,6 +77,8 @@ class MainActivity : Activity() {
     private lateinit var favoriteButton: TextView
     private lateinit var repeatButton: TextView
     private lateinit var shuffleButton: TextView
+    private lateinit var libraryToggleButton: TextView
+    private var libraryVisible = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -220,7 +223,7 @@ class MainActivity : Activity() {
         }
         controls.addView(TextView(this).apply {
             text = "|◀"; textSize = 27f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            setOnClickListener { playAdjacentTrack(-1) }
+            setOnClickListener { animatePlayerButton(it); playAdjacentTrack(-1) }
             layoutParams = LinearLayout.LayoutParams(0, dp(76), 1f)
         })
         playPauseButton = Button(this).apply {
@@ -228,19 +231,34 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.TRANSPARENT); isAllCaps = false
             minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
             contentDescription = "Reproducir"
-            setOnClickListener { togglePlayback() }
+            setOnClickListener { animatePlayerButton(it); togglePlayback() }
         }
         controls.addView(playPauseButton, LinearLayout.LayoutParams(0, dp(76), 1.2f))
         controls.addView(TextView(this).apply {
             text = "▶|"; textSize = 27f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            setOnClickListener { playAdjacentTrack(1) }
+            setOnClickListener { animatePlayerButton(it); playAdjacentTrack(1) }
             layoutParams = LinearLayout.LayoutParams(0, dp(76), 1f)
         })
-        val libraryHeading = TextView(this).apply {
+        val libraryHeading = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val libraryTitle = TextView(this).apply {
             text = "MI MÚSICA"; textSize = 17f
             setTextColor(Color.rgb(183, 255, 60)); gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(10), 0, dp(6))
         }
+        libraryToggleButton = TextView(this).apply {
+            text = "⌄"; textSize = 25f; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); contentDescription = "Ocultar lista de Mi música"
+            isClickable = true; isFocusable = true
+            setOnClickListener {
+                animatePlayerButton(it)
+                toggleLibraryVisibility()
+            }
+        }
+        libraryHeading.addView(libraryTitle, LinearLayout.LayoutParams(0, dp(42), 1f))
+        libraryHeading.addView(libraryToggleButton, LinearLayout.LayoutParams(dp(48), dp(42)))
         libraryContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         playerRoot.addView(playerHeader, LinearLayout.LayoutParams(-1, dp(32)))
         playerRoot.addView(artFrame, LinearLayout.LayoutParams(-1, dp(300)))
@@ -648,7 +666,8 @@ class MainActivity : Activity() {
                 layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
             })
             row.addView(Button(this).apply {
-                text = "▶"; setOnClickListener { playTrack(uri, name) }
+                text = "▶"; contentDescription = "Reproducir $name"
+                setOnClickListener { animatePlayerButton(it); playTrack(uri, name) }
             })
             libraryContainer.addView(row)
         }
@@ -710,8 +729,46 @@ class MainActivity : Activity() {
             text = glyph; textSize = 22f; setTextColor(Color.LTGRAY)
             gravity = Gravity.CENTER; contentDescription = description
             isClickable = true; isFocusable = true
-            setOnClickListener { action(it) }
+            setOnClickListener { animatePlayerButton(it); action(it) }
         }
+
+    private fun animatePlayerButton(view: View) {
+        val originalBackground = view.background
+        val glow = GradientDrawable().apply {
+            setColor(Color.argb(115, 183, 255, 60))
+            setStroke(dp(1), Color.argb(210, 183, 255, 60))
+            cornerRadius = dp(9).toFloat()
+        }
+        view.background = glow
+        view.animate().cancel()
+        view.scaleX = 1f
+        view.scaleY = 1f
+        view.animate().scaleX(1.07f).scaleY(1.07f).setDuration(90)
+            .withEndAction {
+                view.animate().scaleX(1f).scaleY(1f).setDuration(130).start()
+            }.start()
+        ValueAnimator.ofInt(230, 0).apply {
+            duration = 520
+            addUpdateListener { animator ->
+                glow.alpha = animator.animatedValue as Int
+                view.invalidate()
+            }
+            addListener(object : android.animation.AnimatorListenerAdapter() {
+                override fun onAnimationEnd(animation: android.animation.Animator) {
+                    if (view.background === glow) view.background = originalBackground
+                }
+            })
+            start()
+        }
+    }
+
+    private fun toggleLibraryVisibility() {
+        libraryVisible = !libraryVisible
+        libraryContainer.visibility = if (libraryVisible) View.VISIBLE else View.GONE
+        libraryToggleButton.text = if (libraryVisible) "⌄" else "⌃"
+        libraryToggleButton.contentDescription =
+            if (libraryVisible) "Ocultar lista de Mi música" else "Mostrar lista de Mi música"
+    }
 
     private fun refreshActionIcons() {
         if (!::favoriteButton.isInitialized) return
