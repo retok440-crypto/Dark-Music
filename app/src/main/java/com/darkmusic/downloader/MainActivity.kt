@@ -24,7 +24,7 @@ import android.provider.MediaStore
 import android.media.MediaPlayer
 import android.media.audiofx.Equalizer
 import android.media.session.MediaSession
-import android.media.session.MediaMetadata
+import android.media.MediaMetadata
 import android.media.session.PlaybackState
 import android.media.MediaMetadataRetriever
 import android.net.Uri
