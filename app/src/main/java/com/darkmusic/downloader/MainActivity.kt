@@ -246,8 +246,12 @@ class MainActivity : Activity() {
         val controls = LinearLayout(this).apply {
             gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL
         }
+        val volumeButton = actionIcon("🔊", "Controlar volumen") { showVolumePopup() }
+        volumeButton.layoutParams = LinearLayout.LayoutParams(0, dp(76), 0.85f)
+        controls.addView(volumeButton)
         controls.addView(TextView(this).apply {
             text = "|◀"; textSize = 27f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            contentDescription = "Canción anterior"
             setOnClickListener { animatePlayerButton(it); playAdjacentTrack(-1) }
             layoutParams = LinearLayout.LayoutParams(0, dp(76), 1f)
         })
@@ -261,9 +265,13 @@ class MainActivity : Activity() {
         controls.addView(playPauseButton, LinearLayout.LayoutParams(0, dp(76), 1.2f))
         controls.addView(TextView(this).apply {
             text = "▶|"; textSize = 27f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            contentDescription = "Canción siguiente"
             setOnClickListener { animatePlayerButton(it); playAdjacentTrack(1) }
             layoutParams = LinearLayout.LayoutParams(0, dp(76), 1f)
         })
+        val equalizerButton = actionIcon("🎚", "Abrir ecualizador") { showEqualizerPanel() }
+        equalizerButton.layoutParams = LinearLayout.LayoutParams(0, dp(76), 0.85f)
+        controls.addView(equalizerButton)
         val libraryHeading = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
