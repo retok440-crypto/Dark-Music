@@ -57,6 +57,14 @@ class MainActivity : Activity() {
     private lateinit var seekBar: SeekBar
     private val playerHandler = Handler(Looper.getMainLooper())
     private var currentTrackName = ""
+    private var currentTrackUri: Uri? = null
+    private val playbackQueue = mutableListOf<Pair<Uri, String>>()
+    private var shuffleEnabled = false
+    private var repeatMode = 0 // 0 apagado, 1 lista, 2 canción
+    private val favoriteUris = mutableSetOf<String>()
+    private lateinit var favoriteButton: TextView
+    private lateinit var repeatButton: TextView
+    private lateinit var shuffleButton
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -174,12 +182,14 @@ class MainActivity : Activity() {
         val actions = LinearLayout(this).apply {
             gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL
         }
-        listOf("♡", "ⓘ", "☷", "•••", "⇄", "⤨").forEach { glyph ->
-            actions.addView(TextView(this).apply {
-                text = glyph; textSize = 22f; setTextColor(Color.LTGRAY)
-                gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
-            })
+        favoriteButton = actionIcon("♡", "Añadir a favoritos") { toggleFavorite() }
+        val infoButton = actionIcon("ⓘ", "Información de la canción") { showTrackInfo() }
+        val queueButton = actionIcon("☷", "Añadir a la cola") { addCurrentToQueue() }
+        val moreButton = actionIcon("•••", "Más opciones") { showMoreOptions(it) }
+        repeatButton = actionIcon("⇄", "Repetición: desactivada") { cycleRepeatMode() }
+        shuffleButton = actionIcon("⤨", "Reproducción aleatoria: desactivada") { toggleShuffle() }
+        listOf(favoriteButton, infoButton, queueButton, moreButton, repeatButton, shuffleButton).forEach {
+            actions.addView(it, LinearLayout.LayoutParams(0, dp(42), 1f))
         }
         val timeline = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
@@ -251,6 +261,9 @@ class MainActivity : Activity() {
         shell.addView(bottom, LinearLayout.LayoutParams(-1, dp(58)))
         setContentView(shell)
         showTab(false)
+        favoriteUris.addAll(getSharedPreferences("dark_music_player", MODE_PRIVATE)
+            .getStringSet("favorites", emptySet()) ?: emptySet())
+        refreshActionIcons()
         refreshLibrary()
 
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
@@ -470,7 +483,9 @@ class MainActivity : Activity() {
                     playerReady = true
                     player.start()
                     currentTrackName = name
+                    currentTrackUri = uri
                     nowPlaying.text = name
+                    refreshActionIcons()
                     artistLabel.text = "DARK MUSIC"
                     playPauseButton.text = "Ⅱ"
                     durationLabel.text = formatTime(player.duration)
@@ -478,7 +493,16 @@ class MainActivity : Activity() {
                     loadTrackArtwork(uri)
                     showTab(true)
                 }
-                setOnCompletionListener { playPauseButton.text = "REPRODUCIR"; seekBar.progress = 0 }
+                setOnCompletionListener {
+                    seekBar.progress = 0
+                    if (repeatMode == 2) {
+                        seekTo(0); start(); updateSeekBar()
+                    } else if (playbackQueue.isNotEmpty() || repeatMode == 1 || shuffleEnabled) {
+                        playAdjacentTrack(1)
+                    } else {
+                        playPauseButton.text = "▶"
+                    }
+                }
                 setOnErrorListener { _, _, _ -> nowPlaying.text = "No se pudo reproducir este MP3."; playPauseButton.text = "REPRODUCIR"; true }
                 prepareAsync()
             }
@@ -488,6 +512,104 @@ class MainActivity : Activity() {
             nowPlaying.text = "Error al abrir MP3: ${e.message ?: "desconocido"}"
         }
     }
+
+    private fun actionIcon(glyph: String, description: String, action: (View) -> Unit): TextView =
+        TextView(this).apply {
+            text = glyph; textSize = 22f; setTextColor(Color.LTGRAY)
+            gravity = Gravity.CENTER; contentDescription = description
+            isClickable = true; isFocusable = true
+            setOnClickListener { action(it) }
+        }
+
+    private fun refreshActionIcons() {
+        if (!::favoriteButton.isInitialized) return
+        val isFavorite = currentTrackUri?.toString()?.let { favoriteUris.contains(it) } == true
+        favoriteButton.text = if (isFavorite) "♥" else "♡"
+        favoriteButton.setTextColor(if (isFavorite) Color.rgb(183, 255, 60) else Color.LTGRAY)
+        favoriteButton.contentDescription = if (isFavorite) "Quitar de favoritos" else "Añadir a favoritos"
+        repeatButton.text = if (repeatMode == 2) "↻" else "⇄"
+        repeatButton.setTextColor(if (repeatMode == 0) Color.LTGRAY else Color.rgb(183, 255, 60))
+        repeatButton.contentDescription = when (repeatMode) { 1 -> "Repetir lista"; 2 -> "Repetir canción"; else -> "Repetición desactivada" }
+        shuffleButton.setTextColor(if (shuffleEnabled) Color.rgb(183, 255, 60) else Color.LTGRAY)
+        shuffleButton.contentDescription = if (shuffleEnabled) "Reproducción aleatoria activada" else "Reproducción aleatoria desactivada"
+    }
+
+    private fun toggleFavorite() {
+        val uri = currentTrackUri ?: run { toast("Primero selecciona una canción."); return }
+        val key = uri.toString()
+        if (!favoriteUris.add(key)) favoriteUris.remove(key)
+        getSharedPreferences("dark_music_player", MODE_PRIVATE).edit()
+            .putStringSet("favorites", favoriteUris.toSet()).apply()
+        refreshActionIcons()
+        toast(if (favoriteUris.contains(key)) "Añadida a favoritos." else "Quitada de favoritos.")
+    }
+
+    private fun showTrackInfo() {
+        val uri = currentTrackUri ?: run { toast("No hay ninguna canción seleccionada."); return }
+        val retriever = MediaMetadataRetriever()
+        val details = StringBuilder("Título: $currentTrackName")
+        try {
+            retriever.setDataSource(this, uri)
+            details.append("\nArtista: ").append(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST) ?: "Desconocido")
+            details.append("\nÁlbum: ").append(retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ALBUM) ?: "Desconocido")
+            val duration = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull()
+            if (duration != null) details.append("\nDuración: ").append(formatTime(duration.toInt()))
+        } catch (_: Exception) {
+            details.append("\nNo se pudo leer toda la información del archivo.")
+        } finally { try { retriever.release() } catch (_: Exception) {} }
+        android.app.AlertDialog.Builder(this).setTitle("Información de la canción")
+            .setMessage(details.toString()).setPositiveButton("Cerrar", null).show()
+    }
+
+    private fun addCurrentToQueue() {
+        val uri = currentTrackUri ?: run { toast("Primero selecciona una canción."); return }
+        if (playbackQueue.any { it.first == uri }) { toast("La canción ya está en la cola."); return }
+        playbackQueue.add(uri to currentTrackName)
+        toast("Añadida a la cola (${playbackQueue.size}).")
+    }
+
+    private fun showMoreOptions(anchor: View) {
+        val menu = PopupMenu(this, anchor)
+        menu.menu.add("Ver cola (${playbackQueue.size})").setOnMenuItemClickListener {
+            val message = if (playbackQueue.isEmpty()) "La cola está vacía."
+                else playbackQueue.mapIndexed { index, track -> "${index + 1}. ${track.second}" }.joinToString("\n")
+            android.app.AlertDialog.Builder(this).setTitle("Cola de reproducción")
+                .setMessage(message).setPositiveButton("Cerrar", null)
+                .setNeutralButton("Vaciar cola") { _, _ -> playbackQueue.clear(); toast("Cola vaciada.") }.show()
+            true
+        }
+        menu.menu.add("Ver favoritos").setOnMenuItemClickListener {
+            val message = if (favoriteUris.isEmpty()) "Todavía no tienes favoritos."
+                else favoriteUris.mapIndexed { index, key -> "${index + 1}. ${libraryNameForUri(key)}" }.joinToString("\n")
+            android.app.AlertDialog.Builder(this).setTitle("Mis favoritos").setMessage(message)
+                .setPositiveButton("Cerrar", null).show()
+            true
+        }
+        menu.menu.add("Vaciar cola").setOnMenuItemClickListener {
+            playbackQueue.clear(); toast("Cola vaciada."); true
+        }
+        menu.show()
+    }
+
+    private fun libraryNameForUri(uriText: String): String = runCatching {
+        contentResolver.query(Uri.parse(uriText), arrayOf(MediaStore.Audio.Media.TITLE), null, null, null)?.use {
+            if (it.moveToFirst()) it.getString(0) ?: "Canción" else "Canción"
+        } ?: "Canción"
+    }.getOrDefault("Canción")
+
+    private fun cycleRepeatMode() {
+        repeatMode = (repeatMode + 1) % 3
+        refreshActionIcons()
+        toast(when (repeatMode) { 1 -> "Repetir lista activado."; 2 -> "Repetir canción activado."; else -> "Repetición desactivada." })
+    }
+
+    private fun toggleShuffle() {
+        shuffleEnabled = !shuffleEnabled
+        refreshActionIcons()
+        toast(if (shuffleEnabled) "Reproducción aleatoria activada." else "Reproducción aleatoria desactivada.")
+    }
+
+    private fun toast(message: String) = Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
 
     private fun formatTime(ms: Int): String {
         val total = (ms.coerceAtLeast(0) / 1000)
@@ -546,8 +668,21 @@ class MainActivity : Activity() {
             }
         }
         if (tracks.isEmpty()) return
-        val current = tracks.indexOfFirst { it.second == currentTrackName }
-        val next = if (current < 0) 0 else (current + direction + tracks.size) % tracks.size
+        if (direction > 0 && playbackQueue.isNotEmpty()) {
+            val queued = playbackQueue.removeAt(0)
+            playTrack(queued.first, queued.second)
+            return
+        }
+        val current = tracks.indexOfFirst { it.first == currentTrackUri }
+        val next = if (shuffleEnabled && tracks.size > 1) {
+            tracks.indices.filter { it != current }.random()
+        } else {
+            val candidate = if (current < 0) 0 else current + direction
+            if (candidate !in tracks.indices) {
+                if (repeatMode == 1) (candidate + tracks.size) % tracks.size
+                else { if (direction > 0) { playPauseButton.text = "▶"; return } else 0 }
+            } else candidate
+        }
         playTrack(tracks[next].first, tracks[next].second)
     }
 
