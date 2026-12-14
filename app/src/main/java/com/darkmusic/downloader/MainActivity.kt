@@ -64,7 +64,7 @@ class MainActivity : Activity() {
     private val favoriteUris = mutableSetOf<String>()
     private lateinit var favoriteButton: TextView
     private lateinit var repeatButton: TextView
-    private lateinit var shuffleButton
+    private lateinit var shuffleButton: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
