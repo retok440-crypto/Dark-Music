@@ -72,7 +72,7 @@ class MainActivity : Activity() {
     private lateinit var nowPlaying: TextView
     private lateinit var titleViewport: FrameLayout
     private var titleScrollAnimator: ValueAnimator? = null
-    private lateinit var playPauseButton: Button
+    private lateinit var playPauseButton: ImageView
     private lateinit var seekBar: SeekBar
     private val playerHandler = Handler(Looper.getMainLooper())
     private var currentTrackName = ""
@@ -84,9 +84,9 @@ class MainActivity : Activity() {
     private var shuffleEnabled = false
     private var repeatMode = 0 // 0 apagado, 1 lista, 2 canción
     private val favoriteUris = mutableSetOf<String>()
-    private lateinit var favoriteButton: TextView
-    private lateinit var repeatButton: TextView
-    private lateinit var shuffleButton: TextView
+    private lateinit var favoriteButton: ImageView
+    private lateinit var repeatButton: ImageView
+    private lateinit var shuffleButton: ImageView
     private lateinit var libraryToggleButton: TextView
     private var libraryVisible = true
     private var equalizer: Equalizer? = null
@@ -221,12 +221,12 @@ class MainActivity : Activity() {
         val actions = LinearLayout(this).apply {
             gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL
         }
-        favoriteButton = actionIcon("♡", "Añadir a favoritos") { toggleFavorite() }
-        val infoButton = actionIcon("ⓘ", "Información de la canción") { showTrackInfo() }
-        val queueButton = actionIcon("☷", "Añadir a la cola") { addCurrentToQueue() }
-        val moreButton = actionIcon("•••", "Más opciones") { showMoreOptions(it) }
-        repeatButton = actionIcon("⇄", "Repetición: desactivada") { cycleRepeatMode() }
-        shuffleButton = actionIcon("⤨", "Reproducción aleatoria: desactivada") { toggleShuffle() }
+        favoriteButton = actionIcon(R.drawable.ic_favorite, "Añadir a favoritos") { toggleFavorite() }
+        val infoButton = actionIcon(R.drawable.ic_info, "Información de la canción") { showTrackInfo() }
+        val queueButton = actionIcon(R.drawable.ic_queue, "Añadir a la cola") { addCurrentToQueue() }
+        val moreButton = actionIcon(R.drawable.ic_more, "Más opciones") { showMoreOptions(it) }
+        repeatButton = actionIcon(R.drawable.ic_repeat, "Repetición: desactivada") { cycleRepeatMode() }
+        shuffleButton = actionIcon(R.drawable.ic_shuffle, "Reproducción aleatoria: desactivada") { toggleShuffle() }
         listOf(favoriteButton, infoButton, queueButton, moreButton, repeatButton, shuffleButton).forEach {
             actions.addView(it, LinearLayout.LayoutParams(0, dp(42), 1f))
         }
@@ -246,30 +246,25 @@ class MainActivity : Activity() {
         val controls = LinearLayout(this).apply {
             gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL
         }
-        val volumeButton = actionIcon("🔊", "Controlar volumen") { showVolumePopup() }
+        val volumeButton = actionIcon(R.drawable.ic_volume, "Controlar volumen") { showVolumePopup() }
         volumeButton.layoutParams = LinearLayout.LayoutParams(0, dp(76), 0.85f)
         controls.addView(volumeButton)
-        controls.addView(TextView(this).apply {
-            text = "|◀"; textSize = 27f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            contentDescription = "Canción anterior"
-            setOnClickListener { animatePlayerButton(it); playAdjacentTrack(-1) }
+        controls.addView(actionIcon(R.drawable.ic_skip_previous, "Canción anterior") { playAdjacentTrack(-1) }.apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(76), 1f)
         })
-        playPauseButton = Button(this).apply {
-            text = "▶"; textSize = 40f; setTextColor(Color.WHITE)
-            setBackgroundColor(Color.TRANSPARENT); isAllCaps = false
-            minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
-            contentDescription = "Reproducir"
+        playPauseButton = ImageView(this).apply {
+            setImageResource(R.drawable.ic_play)
+            imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(14), dp(14), dp(14), dp(14))
+            contentDescription = "Reproducir"; isClickable = true; isFocusable = true
             setOnClickListener { animatePlayerButton(it); togglePlayback() }
         }
         controls.addView(playPauseButton, LinearLayout.LayoutParams(0, dp(76), 1.2f))
-        controls.addView(TextView(this).apply {
-            text = "▶|"; textSize = 27f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
-            contentDescription = "Canción siguiente"
-            setOnClickListener { animatePlayerButton(it); playAdjacentTrack(1) }
+        controls.addView(actionIcon(R.drawable.ic_skip_next, "Canción siguiente") { playAdjacentTrack(1) }.apply {
             layoutParams = LinearLayout.LayoutParams(0, dp(76), 1f)
         })
-        val equalizerButton = actionIcon("🎚", "Abrir ecualizador") { showEqualizerPanel() }
+        val equalizerButton = actionIcon(R.drawable.ic_equalizer, "Abrir ecualizador") { showEqualizerPanel() }
         equalizerButton.layoutParams = LinearLayout.LayoutParams(0, dp(76), 0.85f)
         controls.addView(equalizerButton)
         val libraryHeading = LinearLayout(this).apply {
@@ -964,7 +959,7 @@ class MainActivity : Activity() {
                     refreshActionIcons()
                     artistLabel.text = readTrackArtist(uri)
                     updateMediaNotification()
-                    playPauseButton.text = "Ⅱ"; playPauseButton.contentDescription = "Pausar"
+                    playPauseButton.setImageResource(R.drawable.ic_pause); playPauseButton.contentDescription = "Pausar"
                     durationLabel.text = formatTime(player.duration)
                     updateSeekBar()
                     loadTrackArtwork(uri)
@@ -977,7 +972,7 @@ class MainActivity : Activity() {
                     } else if (playbackQueue.isNotEmpty() || repeatMode == 1 || shuffleEnabled) {
                         playAdjacentTrack(1)
                     } else {
-                        playPauseButton.text = "▶"; playPauseButton.contentDescription = "Reproducir"
+                        playPauseButton.setImageResource(R.drawable.ic_play); playPauseButton.contentDescription = "Reproducir"
                     }
                 }
                 setOnErrorListener { _, _, _ -> nowPlaying.text = "No se pudo reproducir este MP3."; playPauseButton.text = "▶"; playPauseButton.contentDescription = "Reproducir"; true }
@@ -991,11 +986,13 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun actionIcon(glyph: String, description: String, action: (View) -> Unit): TextView =
-        TextView(this).apply {
-            text = glyph; textSize = 22f; setTextColor(Color.LTGRAY)
-            gravity = Gravity.CENTER; contentDescription = description
-            isClickable = true; isFocusable = true
+    private fun actionIcon(iconRes: Int, description: String, action: (View) -> Unit): ImageView =
+        ImageView(this).apply {
+            setImageResource(iconRes)
+            imageTintList = android.content.res.ColorStateList.valueOf(Color.LTGRAY)
+            scaleType = ImageView.ScaleType.CENTER_INSIDE
+            setPadding(dp(10), dp(10), dp(10), dp(10))
+            contentDescription = description; isClickable = true; isFocusable = true
             setOnClickListener { animatePlayerButton(it); action(it) }
         }
 
@@ -1040,13 +1037,13 @@ class MainActivity : Activity() {
     private fun refreshActionIcons() {
         if (!::favoriteButton.isInitialized) return
         val isFavorite = currentTrackUri?.toString()?.let { favoriteUris.contains(it) } == true
-        favoriteButton.text = if (isFavorite) "♥" else "♡"
-        favoriteButton.setTextColor(if (isFavorite) Color.rgb(183, 255, 60) else Color.LTGRAY)
+        favoriteButton.setImageResource(if (isFavorite) R.drawable.ic_favorite_filled else R.drawable.ic_favorite)
+        favoriteButton.imageTintList = android.content.res.ColorStateList.valueOf(if (isFavorite) Color.rgb(183, 255, 60) else Color.LTGRAY)
         favoriteButton.contentDescription = if (isFavorite) "Quitar de favoritos" else "Añadir a favoritos"
-        repeatButton.text = if (repeatMode == 2) "↻" else "⇄"
-        repeatButton.setTextColor(if (repeatMode == 0) Color.LTGRAY else Color.rgb(183, 255, 60))
+        repeatButton.setImageResource(if (repeatMode == 2) R.drawable.ic_repeat_one else R.drawable.ic_repeat)
+        repeatButton.imageTintList = android.content.res.ColorStateList.valueOf(if (repeatMode == 0) Color.LTGRAY else Color.rgb(183, 255, 60))
         repeatButton.contentDescription = when (repeatMode) { 1 -> "Repetir lista"; 2 -> "Repetir canción"; else -> "Repetición desactivada" }
-        shuffleButton.setTextColor(if (shuffleEnabled) Color.rgb(183, 255, 60) else Color.LTGRAY)
+        shuffleButton.imageTintList = android.content.res.ColorStateList.valueOf(if (shuffleEnabled) Color.rgb(183, 255, 60) else Color.LTGRAY)
         shuffleButton.contentDescription = if (shuffleEnabled) "Reproducción aleatoria activada" else "Reproducción aleatoria desactivada"
     }
 
