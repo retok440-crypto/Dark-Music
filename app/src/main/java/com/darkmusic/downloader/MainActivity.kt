@@ -975,7 +975,7 @@ class MainActivity : Activity() {
                         playPauseButton.setImageResource(R.drawable.ic_play); playPauseButton.contentDescription = "Reproducir"
                     }
                 }
-                setOnErrorListener { _, _, _ -> nowPlaying.text = "No se pudo reproducir este MP3."; playPauseButton.text = "▶"; playPauseButton.contentDescription = "Reproducir"; true }
+                setOnErrorListener { _, _, _ -> nowPlaying.text = "No se pudo reproducir este MP3."; playPauseButton.setImageResource(R.drawable.ic_play); playPauseButton.contentDescription = "Reproducir"; true }
                 prepareAsync()
             }
             playerReady = false
@@ -1155,8 +1155,8 @@ class MainActivity : Activity() {
     private fun togglePlayback() {
         val player = mediaPlayer
         if (player == null) { nowPlaying.text = "Elige una canción de MI MÚSICA."; return }
-        if (player.isPlaying) { player.pause(); playPauseButton.text = "▶"; playPauseButton.contentDescription = "Reproducir" }
-        else { player.start(); playPauseButton.text = "Ⅱ"; playPauseButton.contentDescription = "Pausar"; updateSeekBar() }
+        if (player.isPlaying) { player.pause(); playPauseButton.setImageResource(R.drawable.ic_play); playPauseButton.contentDescription = "Reproducir" }
+        else { player.start(); playPauseButton.setImageResource(R.drawable.ic_pause); playPauseButton.contentDescription = "Pausar"; updateSeekBar() }
         updateMediaNotification()
     }
 
@@ -1183,7 +1183,7 @@ class MainActivity : Activity() {
             val candidate = if (current < 0) 0 else current + direction
             if (candidate !in tracks.indices) {
                 if (repeatMode == 1) (candidate + tracks.size) % tracks.size
-                else { if (direction > 0) { playPauseButton.text = "▶"; return } else 0 }
+                else { if (direction > 0) { playPauseButton.setImageResource(R.drawable.ic_play); return } else 0 }
             } else candidate
         }
         playTrack(tracks[next].first, tracks[next].second)
