@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.media.MediaPlayer
+import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.view.Gravity
 import android.view.View
@@ -38,6 +39,14 @@ class MainActivity : Activity() {
     private lateinit var previewImage: ImageView
     private lateinit var previewTitle: TextView
     private lateinit var rootContainer: LinearLayout
+    private lateinit var playerRoot: LinearLayout
+    private lateinit var albumArt: ImageView
+    private lateinit var artistLabel: TextView
+    private lateinit var elapsedLabel: TextView
+    private lateinit var durationLabel: TextView
+    private lateinit var downloaderTab: TextView
+    private lateinit var playerTab: TextView
+    private var playerReady = false
     private val previewHandler = Handler(Looper.getMainLooper())
     @Volatile private var previewRequest = 0
     private var previewTask: Runnable? = null
@@ -56,22 +65,30 @@ class MainActivity : Activity() {
     }
 
     private fun buildUi() {
-        rootContainer = LinearLayout(this).apply {
+        val shell = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(22, 22, 22, 22)
             setBackgroundColor(Color.rgb(9, 11, 15))
         }
+        val pages = FrameLayout(this)
+        rootContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            setBackgroundColor(Color.rgb(9, 11, 15))
+        }
+        val downloaderScroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(rootContainer)
+        }
+        val downloaderPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        downloaderPage.addView(downloaderScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
         val title = TextView(this).apply {
-            text = "DARK MUSIC"
-            textSize = 30f
-            setTextColor(Color.rgb(183, 255, 60))
-            gravity = Gravity.CENTER
+            text = "DARK MUSIC"; textSize = 29f
+            setTextColor(Color.rgb(183, 255, 60)); gravity = Gravity.CENTER
         }
         val subtitle = TextView(this).apply {
-            text = "DESCARGADOR MP3"
-            textSize = 13f
-            setTextColor(Color.LTGRAY)
-            gravity = Gravity.CENTER
+            text = "DESCARGADOR MP3"; textSize = 13f
+            setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
         }
         previewImage = ImageView(this).apply {
             setBackgroundColor(Color.rgb(28, 32, 40))
@@ -80,87 +97,162 @@ class MainActivity : Activity() {
             contentDescription = "Carátula del vídeo"
         }
         val previewFrame = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(3, 3, 3, 3)
+            orientation = LinearLayout.VERTICAL; setPadding(dp(3), dp(3), dp(3), dp(3))
             setBackgroundColor(Color.rgb(183, 255, 60))
-            addView(previewImage, LinearLayout.LayoutParams(-1, dp(215)))
+            addView(previewImage, LinearLayout.LayoutParams(-1, dp(210)))
         }
         previewTitle = TextView(this).apply {
             text = "La carátula del vídeo aparecerá aquí al pegar el enlace."
-            textSize = 15f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding(8, 10, 8, 10)
+            textSize = 15f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(dp(8), dp(10), dp(8), dp(10))
         }
         urlInput = EditText(this).apply {
-            hint = "Pega aquí la URL del vídeo"
-            setHintTextColor(Color.GRAY)
-            setTextColor(Color.WHITE)
-            textSize = 15f
-            setSingleLine(true)
-            setPadding(16, 12, 16, 12)
+            hint = "Pega aquí la URL del vídeo"; setHintTextColor(Color.GRAY)
+            setTextColor(Color.WHITE); textSize = 15f; setSingleLine(true)
+            setPadding(dp(16), dp(12), dp(16), dp(12))
             setBackgroundColor(Color.rgb(28, 32, 40))
         }
         downloadButton = Button(this).apply {
-            text = "DESCARGAR MP3"
-            textSize = 16f
-            setTextColor(Color.BLACK)
-            setBackgroundColor(Color.rgb(183, 255, 60))
-            isAllCaps = false
-            setOnClickListener { startDownload() }
+            text = "DESCARGAR MP3"; textSize = 16f
+            setTextColor(Color.BLACK); setBackgroundColor(Color.rgb(183, 255, 60))
+            isAllCaps = false; setOnClickListener { startDownload() }
         }
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
-            max = 100
-            progress = 0
-            visibility = View.GONE
+            max = 100; progress = 0; visibility = View.GONE
         }
         status = TextView(this).apply {
-            text = "Pega un enlace para ver la carátula."
-            textSize = 13f
-            setTextColor(Color.LTGRAY)
-            gravity = Gravity.CENTER
-            setPadding(4, 8, 4, 8)
+            text = "Pega un enlace para ver la carátula."; textSize = 13f
+            setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
+            setPadding(dp(4), dp(8), dp(4), dp(8))
         }
-
         rootContainer.addView(title, LinearLayout.LayoutParams(-1, dp(48)))
         rootContainer.addView(subtitle, LinearLayout.LayoutParams(-1, dp(25)))
         rootContainer.addView(Space(this), LinearLayout.LayoutParams(1, dp(12)))
-        rootContainer.addView(previewFrame, LinearLayout.LayoutParams(-1, dp(221)))
+        rootContainer.addView(previewFrame, LinearLayout.LayoutParams(-1, dp(216)))
         rootContainer.addView(previewTitle, LinearLayout.LayoutParams(-1, dp(58)))
         rootContainer.addView(Space(this), LinearLayout.LayoutParams(1, dp(8)))
         rootContainer.addView(urlInput, LinearLayout.LayoutParams(-1, dp(54)))
         rootContainer.addView(Space(this), LinearLayout.LayoutParams(1, dp(12)))
         rootContainer.addView(downloadButton, LinearLayout.LayoutParams(-1, dp(54)))
-        rootContainer.addView(Space(this), LinearLayout.LayoutParams(1, dp(12)))
         rootContainer.addView(progress, LinearLayout.LayoutParams(-1, dp(8)))
         rootContainer.addView(status, LinearLayout.LayoutParams(-1, dp(52)))
 
-        val libraryHeading = TextView(this).apply {
-            text = "MI MÚSICA"
-            textSize = 20f
-            setTextColor(Color.rgb(183, 255, 60))
-            gravity = Gravity.CENTER
-            setPadding(0, dp(14), 0, dp(8))
+        playerRoot = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(12), dp(22), dp(12))
+            setBackgroundColor(Color.rgb(18, 23, 30))
         }
-        rootContainer.addView(libraryHeading, LinearLayout.LayoutParams(-1, dp(48)))
-        libraryContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        rootContainer.addView(libraryContainer, LinearLayout.LayoutParams(-1, -2))
+        val playerScroll = ScrollView(this).apply { isFillViewport = true; addView(playerRoot) }
+        val playerPage = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        playerPage.addView(playerScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        val playerHeader = TextView(this).apply {
+            text = "REPRODUCTOR"; textSize = 13f; letterSpacing = 0.18f
+            setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
+            setPadding(0, dp(4), 0, dp(14))
+        }
+        albumArt = ImageView(this).apply {
+            setImageResource(android.R.drawable.ic_media_play)
+            scaleType = ImageView.ScaleType.CENTER_CROP
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(35, 40, 48)); cornerRadius = dp(8).toFloat()
+            }
+            clipToOutline = true
+            contentDescription = "Carátula de la canción"
+        }
+        val artFrame = FrameLayout(this).apply {
+            addView(albumArt, FrameLayout.LayoutParams(-1, dp(300), Gravity.CENTER))
+        }
         nowPlaying = TextView(this).apply {
-            text = "Selecciona una canción para reproducir"
-            textSize = 13f
-            setTextColor(Color.WHITE)
-            gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(6))
+            text = "Selecciona una canción"; textSize = 21f
+            setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            maxLines = 2; setPadding(0, dp(20), 0, dp(3))
         }
-        rootContainer.addView(nowPlaying, LinearLayout.LayoutParams(-1, -2))
+        artistLabel = TextView(this).apply {
+            text = "DARK MUSIC"; textSize = 14f; setTextColor(Color.LTGRAY)
+            gravity = Gravity.CENTER; setPadding(0, 0, 0, dp(12))
+        }
+        val actions = LinearLayout(this).apply {
+            gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL
+        }
+        listOf("♡", "ⓘ", "☷", "•••", "⇄", "⤨").forEach { glyph ->
+            actions.addView(TextView(this).apply {
+                text = glyph; textSize = 22f; setTextColor(Color.LTGRAY)
+                gravity = Gravity.CENTER
+                layoutParams = LinearLayout.LayoutParams(0, dp(42), 1f)
+            })
+        }
+        val timeline = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        }
+        elapsedLabel = TextView(this).apply {
+            text = "0:00"; textSize = 12f; setTextColor(Color.WHITE)
+        }
+        durationLabel = TextView(this).apply {
+            text = "0:00"; textSize = 12f; setTextColor(Color.WHITE); gravity = Gravity.END
+        }
         seekBar = SeekBar(this).apply { max = 1000; progress = 0 }
-        rootContainer.addView(seekBar, LinearLayout.LayoutParams(-1, dp(40)))
-        val controls = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        controls.addView(Button(this).apply { text = "ANTERIOR"; setOnClickListener { playAdjacentTrack(-1) } })
-        playPauseButton = Button(this).apply { text = "REPRODUCIR"; setOnClickListener { togglePlayback() } }
-        controls.addView(playPauseButton)
-        controls.addView(Button(this).apply { text = "SIGUIENTE"; setOnClickListener { playAdjacentTrack(1) } })
-        rootContainer.addView(controls, LinearLayout.LayoutParams(-1, dp(52)))
+        timeline.addView(elapsedLabel, LinearLayout.LayoutParams(dp(42), -2))
+        timeline.addView(seekBar, LinearLayout.LayoutParams(0, dp(42), 1f))
+        timeline.addView(durationLabel, LinearLayout.LayoutParams(dp(42), -2))
+        val controls = LinearLayout(this).apply {
+            gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL
+        }
+        controls.addView(TextView(this).apply {
+            text = "|◀"; textSize = 27f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setOnClickListener { playAdjacentTrack(-1) }
+            layoutParams = LinearLayout.LayoutParams(0, dp(76), 1f)
+        })
+        playPauseButton = Button(this).apply {
+            text = "▶"; textSize = 25f; setTextColor(Color.WHITE)
+            setBackgroundColor(Color.TRANSPARENT); isAllCaps = false
+            setOnClickListener { togglePlayback() }
+        }
+        controls.addView(playPauseButton, LinearLayout.LayoutParams(0, dp(76), 1.2f))
+        controls.addView(TextView(this).apply {
+            text = "▶|"; textSize = 27f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setOnClickListener { playAdjacentTrack(1) }
+            layoutParams = LinearLayout.LayoutParams(0, dp(76), 1f)
+        })
+        val libraryHeading = TextView(this).apply {
+            text = "MI MÚSICA"; textSize = 17f
+            setTextColor(Color.rgb(183, 255, 60)); gravity = Gravity.CENTER_VERTICAL
+            setPadding(0, dp(10), 0, dp(6))
+        }
+        libraryContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        playerRoot.addView(playerHeader, LinearLayout.LayoutParams(-1, dp(32)))
+        playerRoot.addView(artFrame, LinearLayout.LayoutParams(-1, dp(300)))
+        playerRoot.addView(nowPlaying, LinearLayout.LayoutParams(-1, -2))
+        playerRoot.addView(artistLabel, LinearLayout.LayoutParams(-1, -2))
+        playerRoot.addView(actions, LinearLayout.LayoutParams(-1, dp(42)))
+        playerRoot.addView(timeline, LinearLayout.LayoutParams(-1, dp(44)))
+        playerRoot.addView(controls, LinearLayout.LayoutParams(-1, dp(76)))
+        playerRoot.addView(libraryHeading, LinearLayout.LayoutParams(-1, dp(42)))
+        playerRoot.addView(libraryContainer, LinearLayout.LayoutParams(-1, -2))
+
+        val bottom = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
+            setBackgroundColor(Color.rgb(12, 15, 20))
+        }
+        downloaderTab = TextView(this).apply {
+            text = "⇩  DESCARGADOR"; textSize = 13f; gravity = Gravity.CENTER
+            setTextColor(Color.rgb(183, 255, 60))
+            setOnClickListener { showTab(false) }
+        }
+        playerTab = TextView(this).apply {
+            text = "♫  REPRODUCTOR"; textSize = 13f; gravity = Gravity.CENTER
+            setTextColor(Color.LTGRAY)
+            setOnClickListener { showTab(true) }
+        }
+        bottom.addView(downloaderTab, LinearLayout.LayoutParams(0, dp(58), 1f))
+        bottom.addView(playerTab, LinearLayout.LayoutParams(0, dp(58), 1f))
+        pages.addView(downloaderPage, FrameLayout.LayoutParams(-1, -1))
+        pages.addView(playerPage, FrameLayout.LayoutParams(-1, -1))
+        shell.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
+        shell.addView(bottom, LinearLayout.LayoutParams(-1, dp(58)))
+        setContentView(shell)
+        showTab(false)
+        refreshLibrary()
+
         seekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
                 if (fromUser) mediaPlayer?.let { if (it.duration > 0) it.seekTo(value * it.duration / 1000) }
@@ -168,15 +260,6 @@ class MainActivity : Activity() {
             override fun onStartTrackingTouch(bar: SeekBar?) {}
             override fun onStopTrackingTouch(bar: SeekBar?) {}
         })
-        refreshLibrary()
-
-        val scroll = ScrollView(this).apply {
-            isFillViewport = true
-            addView(rootContainer)
-            setBackgroundColor(Color.rgb(9, 11, 15))
-        }
-        setContentView(scroll)
-
         urlInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
@@ -184,6 +267,16 @@ class MainActivity : Activity() {
             }
             override fun afterTextChanged(s: Editable?) {}
         })
+    }
+
+    private fun showTab(showPlayer: Boolean) {
+        val content = (findViewById<View>(android.R.id.content) as? FrameLayout) ?: return
+        val pages = content.getChildAt(0) as? LinearLayout ?: return
+        val pageFrame = pages.getChildAt(0) as? FrameLayout ?: return
+        pageFrame.getChildAt(0)?.visibility = if (showPlayer) View.GONE else View.VISIBLE
+        pageFrame.getChildAt(1)?.visibility = if (showPlayer) View.VISIBLE else View.GONE
+        downloaderTab.setTextColor(if (showPlayer) Color.LTGRAY else Color.rgb(183, 255, 60))
+        playerTab.setTextColor(if (showPlayer) Color.rgb(183, 255, 60) else Color.LTGRAY)
     }
 
 
@@ -212,7 +305,7 @@ class MainActivity : Activity() {
         // Mantiene el color reconocible, pero lo oscurece para que el texto sea legible.
         val top = Color.rgb((r * 0.42f).toInt(), (g * 0.42f).toInt(), (b * 0.42f).toInt())
         val bottom = Color.rgb((r * 0.12f).toInt(), (g * 0.12f).toInt(), (b * 0.12f).toInt())
-        rootContainer.background = GradientDrawable(
+        playerRoot.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(top, bottom, Color.rgb(9, 11, 15))
         )
@@ -374,20 +467,53 @@ class MainActivity : Activity() {
             mediaPlayer = MediaPlayer().apply {
                 setDataSource(this@MainActivity, uri)
                 setOnPreparedListener { player ->
+                    playerReady = true
                     player.start()
                     currentTrackName = name
-                    nowPlaying.text = "REPRODUCIENDO: $name"
-                    playPauseButton.text = "PAUSAR"
+                    nowPlaying.text = name
+                    artistLabel.text = "DARK MUSIC"
+                    playPauseButton.text = "Ⅱ"
+                    durationLabel.text = formatTime(player.duration)
                     updateSeekBar()
+                    loadTrackArtwork(uri)
+                    showTab(true)
                 }
                 setOnCompletionListener { playPauseButton.text = "REPRODUCIR"; seekBar.progress = 0 }
                 setOnErrorListener { _, _, _ -> nowPlaying.text = "No se pudo reproducir este MP3."; playPauseButton.text = "REPRODUCIR"; true }
                 prepareAsync()
             }
-            nowPlaying.text = "Cargando: $name"
+            playerReady = false\n            nowPlaying.text = "Cargando: $name"
         } catch (e: Exception) {
             nowPlaying.text = "Error al abrir MP3: ${e.message ?: "desconocido"}"
         }
+    }
+
+    private fun formatTime(ms: Int): String {
+        val total = (ms.coerceAtLeast(0) / 1000)
+        return String.format(java.util.Locale.getDefault(), "%d:%02d", total / 60, total % 60)
+    }
+
+    private fun loadTrackArtwork(uri: Uri) {
+        Thread {
+            try {
+                val retriever = MediaMetadataRetriever()
+                retriever.setDataSource(this, uri)
+                val bytes = retriever.embeddedPicture
+                retriever.release()
+                if (bytes != null) {
+                    val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    if (bitmap != null) runOnUiThread {
+                        albumArt.setImageBitmap(bitmap)
+                        applyCoverColors(bitmap)
+                    }
+                } else runOnUiThread {
+                    albumArt.setImageResource(android.R.drawable.ic_media_play)
+                    playerRoot.setBackgroundColor(Color.rgb(18, 23, 30))
+                }
+            } catch (_: Exception) {
+                runOnUiThread { albumArt.setImageResource(android.R.drawable.ic_media_play) }
+            }
+        }.start()
     }
 
     private fun togglePlayback() {
