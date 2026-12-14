@@ -2,6 +2,8 @@ package com.darkmusic.downloader
 
 import android.app.Activity
 import android.content.ContentValues
+import android.content.Intent
+import android.provider.DocumentsContract
 import android.graphics.Color
 import android.graphics.BitmapFactory
 import android.graphics.Bitmap
@@ -46,6 +48,12 @@ class MainActivity : Activity() {
     private lateinit var durationLabel: TextView
     private lateinit var downloaderTab: TextView
     private lateinit var playerTab: TextView
+    private lateinit var explorerTab: TextView
+    private lateinit var explorerFolders: LinearLayout
+    private lateinit var explorerStatus: TextView
+    private val selectedFolderUris = mutableListOf<String>()
+    private val libraryTracks = mutableListOf<Pair<Uri, String>>()
+    private val folderPickerRequest = 4312
     private var playerReady = false
     private val previewHandler = Handler(Looper.getMainLooper())
     @Volatile private var previewRequest = 0
@@ -239,6 +247,49 @@ class MainActivity : Activity() {
         playerRoot.addView(libraryHeading, LinearLayout.LayoutParams(-1, dp(42)))
         playerRoot.addView(libraryContainer, LinearLayout.LayoutParams(-1, -2))
 
+        val explorerPage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(18), dp(22), dp(18))
+            setBackgroundColor(Color.rgb(9, 11, 15))
+        }
+        val explorerScroll = ScrollView(this).apply {
+            isFillViewport = true
+            addView(explorerPage)
+        }
+        val explorerHeader = TextView(this).apply {
+            text = "EXPLORADOR"; textSize = 19f; letterSpacing = 0.12f
+            setTextColor(Color.rgb(183, 255, 60)); gravity = Gravity.CENTER
+        }
+        val explorerDescription = TextView(this).apply {
+            text = "Selecciona las carpetas del teléfono donde guardas tu música. DARK MUSIC buscará archivos de audio dentro de ellas."
+            textSize = 14f; setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
+            setPadding(0, dp(12), 0, dp(18))
+        }
+        val addFolderButton = Button(this).apply {
+            text = "+ AGREGAR CARPETA"; isAllCaps = false
+            setTextColor(Color.BLACK); setBackgroundColor(Color.rgb(183, 255, 60))
+            setOnClickListener { openFolderPicker() }
+        }
+        explorerFolders = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        explorerStatus = TextView(this).apply {
+            text = "Aún no has seleccionado carpetas."
+            textSize = 13f; setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
+            setPadding(0, dp(16), 0, dp(16))
+        }
+        val refreshLibraryButton = Button(this).apply {
+            text = "ACTUALIZAR BIBLIOTECA"; isAllCaps = false
+            setTextColor(Color.BLACK); setBackgroundColor(Color.rgb(183, 255, 60))
+            setOnClickListener { refreshLibrary() }
+        }
+        explorerPage.addView(explorerHeader, LinearLayout.LayoutParams(-1, dp(42)))
+        explorerPage.addView(explorerDescription, LinearLayout.LayoutParams(-1, -2))
+        explorerPage.addView(addFolderButton, LinearLayout.LayoutParams(-1, dp(52)))
+        explorerPage.addView(explorerFolders, LinearLayout.LayoutParams(-1, -2))
+        explorerPage.addView(explorerStatus, LinearLayout.LayoutParams(-1, -2))
+        explorerPage.addView(refreshLibraryButton, LinearLayout.LayoutParams(-1, dp(54)))
+        val explorerPageContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        explorerPageContainer.addView(explorerScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
             setBackgroundColor(Color.rgb(12, 15, 20))
@@ -251,16 +302,28 @@ class MainActivity : Activity() {
         playerTab = TextView(this).apply {
             text = "♫  REPRODUCTOR"; textSize = 13f; gravity = Gravity.CENTER
             setTextColor(Color.LTGRAY)
-            setOnClickListener { showTab(true) }
+            setOnClickListener { showTab(1) }
         }
+        explorerTab = TextView(this).apply {
+            text = "▣  EXPLORADOR"; textSize = 12f; gravity = Gravity.CENTER
+            setTextColor(Color.LTGRAY)
+            setOnClickListener { showTab(2) }
+        }
+        downloaderTab.setOnClickListener { showTab(0) }
+        playerTab.setOnClickListener { showTab(1) }
         bottom.addView(downloaderTab, LinearLayout.LayoutParams(0, dp(58), 1f))
         bottom.addView(playerTab, LinearLayout.LayoutParams(0, dp(58), 1f))
+        bottom.addView(explorerTab, LinearLayout.LayoutParams(0, dp(58), 1f))
         pages.addView(downloaderPage, FrameLayout.LayoutParams(-1, -1))
         pages.addView(playerPage, FrameLayout.LayoutParams(-1, -1))
+        pages.addView(explorerPageContainer, FrameLayout.LayoutParams(-1, -1))
         shell.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
         shell.addView(bottom, LinearLayout.LayoutParams(-1, dp(58)))
         setContentView(shell)
-        showTab(false)
+        showTab(0)
+        selectedFolderUris.addAll(getSharedPreferences("dark_music_explorer", MODE_PRIVATE)
+            .getStringSet("folders", emptySet()) ?: emptySet())
+        renderSelectedFolders()
         favoriteUris.addAll(getSharedPreferences("dark_music_player", MODE_PRIVATE)
             .getStringSet("favorites", emptySet()) ?: emptySet())
         refreshActionIcons()
@@ -282,14 +345,136 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun showTab(showPlayer: Boolean) {
-        val content = (findViewById<View>(android.R.id.content) as? FrameLayout) ?: return
-        val pages = content.getChildAt(0) as? LinearLayout ?: return
-        val pageFrame = pages.getChildAt(0) as? FrameLayout ?: return
-        pageFrame.getChildAt(0)?.visibility = if (showPlayer) View.GONE else View.VISIBLE
-        pageFrame.getChildAt(1)?.visibility = if (showPlayer) View.VISIBLE else View.GONE
-        downloaderTab.setTextColor(if (showPlayer) Color.LTGRAY else Color.rgb(183, 255, 60))
-        playerTab.setTextColor(if (showPlayer) Color.rgb(183, 255, 60) else Color.LTGRAY)
+    private fun showTab(selected: Int) {
+        val content = findViewById<View>(android.R.id.content) as? FrameLayout ?: return
+        val shell = content.getChildAt(0) as? LinearLayout ?: return
+        val pageFrame = shell.getChildAt(0) as? FrameLayout ?: return
+        for (index in 0 until pageFrame.childCount) {
+            pageFrame.getChildAt(index).visibility = if (index == selected) View.VISIBLE else View.GONE
+        }
+        val active = Color.rgb(183, 255, 60)
+        downloaderTab.setTextColor(if (selected == 0) active else Color.LTGRAY)
+        playerTab.setTextColor(if (selected == 1) active else Color.LTGRAY)
+        explorerTab.setTextColor(if (selected == 2) active else Color.LTGRAY)
+    }
+
+    private fun openFolderPicker() {
+        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or
+                Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+        }
+        startActivityForResult(intent, folderPickerRequest)
+    }
+
+    @Deprecated("Deprecated in Android API, retained for broad device compatibility")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != folderPickerRequest || resultCode != RESULT_OK) return
+        val uri = data?.data ?: return
+        val flags = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
+        try {
+            contentResolver.takePersistableUriPermission(uri, flags)
+        } catch (_: SecurityException) {
+            toast("Android no permitió conservar el acceso a esa carpeta.")
+            return
+        }
+        val key = uri.toString()
+        if (!selectedFolderUris.contains(key)) {
+            selectedFolderUris.add(key)
+            saveSelectedFolders()
+            renderSelectedFolders()
+            toast("Carpeta agregada.")
+        } else toast("Esa carpeta ya está seleccionada.")
+    }
+
+    private fun saveSelectedFolders() {
+        getSharedPreferences("dark_music_explorer", MODE_PRIVATE).edit()
+            .putStringSet("folders", selectedFolderUris.toSet()).apply()
+    }
+
+    private fun folderDisplayName(treeUri: Uri): String {
+        return try {
+            val documentId = DocumentsContract.getTreeDocumentId(treeUri)
+            val documentUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, documentId)
+            contentResolver.query(documentUri, arrayOf(DocumentsContract.Document.COLUMN_DISPLAY_NAME),
+                null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) cursor.getString(0) ?: "Carpeta" else "Carpeta"
+            } ?: "Carpeta"
+        } catch (_: Exception) { "Carpeta seleccionada" }
+    }
+
+    private fun renderSelectedFolders() {
+        if (!::explorerFolders.isInitialized) return
+        explorerFolders.removeAllViews()
+        if (selectedFolderUris.isEmpty()) {
+            explorerFolders.addView(TextView(this).apply {
+                text = "Agrega una o varias carpetas para buscar tus canciones."
+                setTextColor(Color.LTGRAY); textSize = 14f
+                setPadding(0, dp(22), 0, dp(22))
+            })
+        } else {
+            selectedFolderUris.toList().forEach { value ->
+                val uri = Uri.parse(value)
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(0, dp(8), 0, dp(8))
+                }
+                row.addView(TextView(this).apply {
+                    text = "▣  ${folderDisplayName(uri)}"
+                    textSize = 14f; setTextColor(Color.WHITE)
+                }, LinearLayout.LayoutParams(0, dp(48), 1f))
+                row.addView(Button(this).apply {
+                    text = "Quitar"; isAllCaps = false
+                    setOnClickListener {
+                        selectedFolderUris.remove(value)
+                        saveSelectedFolders()
+                        renderSelectedFolders()
+                        refreshLibrary()
+                    }
+                })
+                explorerFolders.addView(row)
+            }
+        }
+        explorerStatus.text = "${selectedFolderUris.size} carpeta(s) seleccionada(s)."
+    }
+
+    private fun scanFolder(treeUri: Uri, documentId: String, output: MutableList<Pair<Uri, String>>,
+                           visited: MutableSet<String>, depth: Int = 0) {
+        if (depth > 12 || !visited.add(documentId)) return
+        val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, documentId)
+        val projection = arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME, DocumentsContract.Document.COLUMN_MIME_TYPE)
+        contentResolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+            val idIndex = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameIndex = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val mimeIndex = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+            while (cursor.moveToNext()) {
+                val childId = cursor.getString(idIndex)
+                val name = cursor.getString(nameIndex) ?: "Audio"
+                val mime = cursor.getString(mimeIndex) ?: ""
+                if (mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+                    scanFolder(treeUri, childId, output, visited, depth + 1)
+                } else if (mime.startsWith("audio/") ||
+                    name.substringAfterLast('.', "").lowercase() in setOf("mp3", "m4a", "aac", "ogg", "opus", "flac", "wav", "wma")) {
+                    val fileUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, childId)
+                    output.add(fileUri to name.substringBeforeLast('.', name))
+                }
+            }
+        }
+    }
+
+    private fun rebuildLibraryFromFolders() {
+        libraryTracks.clear()
+        val seen = mutableSetOf<String>()
+        selectedFolderUris.forEach { value ->
+            try {
+                val tree = Uri.parse(value)
+                scanFolder(tree, DocumentsContract.getTreeDocumentId(tree), libraryTracks, seen)
+            } catch (_: SecurityException) {
+                toast("Se perdió el permiso de una carpeta. Vuelve a agregarla.")
+            } catch (_: Exception) { }
+        }
+        libraryTracks.sortBy { it.second.lowercase() }
     }
 
 
@@ -446,32 +631,32 @@ class MainActivity : Activity() {
     private fun refreshLibrary() {
         if (!::libraryContainer.isInitialized) return
         libraryContainer.removeAllViews()
-        val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.TITLE)
-        val selection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "${MediaStore.Audio.Media.RELATIVE_PATH} = ?" else "${MediaStore.Audio.Media.DATA} LIKE ?"
-        val arg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Environment.DIRECTORY_MUSIC + "/DARK MUSIC/" else Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC).absolutePath + "/DARK MUSIC/%"
-        var count = 0
-        contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection, selection, arrayOf(arg), "${MediaStore.Audio.Media.DATE_ADDED} DESC")?.use { cursor ->
-            val idCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID)
-            val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME)
-            val titleCol = cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE)
-            while (cursor.moveToNext()) {
-                count++
-                val id = cursor.getLong(idCol)
-                val name = cursor.getString(titleCol)?.takeIf { it.isNotBlank() } ?: cursor.getString(nameCol) ?: "Canción"
-                val uri = Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString())
-                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
-                row.addView(TextView(this).apply {
-                    text = name; textSize = 14f; setTextColor(Color.WHITE); maxLines = 2
-                    layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
-                })
-                row.addView(Button(this).apply { text = "▶"; setOnClickListener { playTrack(uri, name) } })
-                libraryContainer.addView(row)
+        rebuildLibraryFromFolders()
+        libraryTracks.forEach { (uri, name) ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
             }
+            row.addView(TextView(this).apply {
+                text = name; textSize = 14f; setTextColor(Color.WHITE); maxLines = 2
+                layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+            })
+            row.addView(Button(this).apply {
+                text = "▶"; setOnClickListener { playTrack(uri, name) }
+            })
+            libraryContainer.addView(row)
         }
-        if (count == 0) libraryContainer.addView(TextView(this).apply {
-            text = "Todavía no hay canciones. Descarga un MP3 para empezar."
-            setTextColor(Color.LTGRAY); gravity = Gravity.CENTER; setPadding(8, 12, 8, 12)
+        val count = libraryTracks.size
+        libraryContainer.addView(TextView(this).apply {
+            text = if (count == 0) {
+                if (selectedFolderUris.isEmpty()) "Abre EXPLORADOR y selecciona las carpetas que contienen música."
+                else "No se encontraron audios en las carpetas seleccionadas."
+            } else "${count} canción(es) encontradas en las carpetas seleccionadas."
+            setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
+            setPadding(8, 12, 8, 12)
         })
+        if (::explorerStatus.isInitialized) {
+            explorerStatus.text = "${selectedFolderUris.size} carpeta(s) · ${count} audio(s) encontrados."
+        }
     }
 
     private fun playTrack(uri: Uri, name: String) {
@@ -655,18 +840,7 @@ class MainActivity : Activity() {
     }
 
     private fun playAdjacentTrack(direction: Int) {
-        val projection = arrayOf(MediaStore.Audio.Media._ID, MediaStore.Audio.Media.DISPLAY_NAME, MediaStore.Audio.Media.TITLE)
-        val selection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) "${MediaStore.Audio.Media.RELATIVE_PATH} = ?" else "${MediaStore.Audio.Media.DATA} LIKE ?"
-        val arg = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) Environment.DIRECTORY_MUSIC + "/DARK MUSIC/" else Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC).absolutePath + "/DARK MUSIC/%"
-        val tracks = mutableListOf<Pair<Uri, String>>()
-        contentResolver.query(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, projection, selection, arrayOf(arg), "${MediaStore.Audio.Media.DATE_ADDED} ASC")?.use { cursor ->
-            while (cursor.moveToNext()) {
-                val id = cursor.getLong(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media._ID))
-                val title = cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.TITLE))?.takeIf { it.isNotBlank() }
-                    ?: cursor.getString(cursor.getColumnIndexOrThrow(MediaStore.Audio.Media.DISPLAY_NAME))
-                tracks.add(Uri.withAppendedPath(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, id.toString()) to title)
-            }
-        }
+        val tracks = libraryTracks.toList()
         if (tracks.isEmpty()) return
         if (direction > 0 && playbackQueue.isNotEmpty()) {
             val queued = playbackQueue.removeAt(0)
