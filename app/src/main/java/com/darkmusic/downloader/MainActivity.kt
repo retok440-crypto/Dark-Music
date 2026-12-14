@@ -1,6 +1,10 @@
 package com.darkmusic.downloader
 
 import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.animation.ValueAnimator
 import android.content.ContentValues
 import android.content.Intent
@@ -18,6 +22,10 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.media.MediaPlayer
+import android.media.audiofx.Equalizer
+import android.media.session.MediaSession
+import android.media.session.MediaMetadata
+import android.media.session.PlaybackState
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.view.Gravity
@@ -81,10 +89,19 @@ class MainActivity : Activity() {
     private lateinit var shuffleButton: TextView
     private lateinit var libraryToggleButton: TextView
     private var libraryVisible = true
+    private var equalizer: Equalizer? = null
+    private var mediaSession: MediaSession? = null
+    private var volumeLevel = 1.0f
+    private val notificationId = 7301
+    private val notificationChannelId = "dark_music_playback"
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         if (!Python.isStarted()) Python.start(AndroidPlatform(this))
+        initializeMediaSession()
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 7304)
+        }
         buildUi()
     }
 
@@ -931,12 +948,14 @@ class MainActivity : Activity() {
                 setOnPreparedListener { player ->
                     playerReady = true
                     player.start()
+                    attachEqualizer(player.audioSessionId)
                     currentTrackName = name
                     currentTrackUri = uri
                     nowPlaying.text = name
                     animateLongTitleVertically()
                     refreshActionIcons()
                     artistLabel.text = readTrackArtist(uri)
+                    updateMediaNotification()
                     playPauseButton.text = "Ⅱ"; playPauseButton.contentDescription = "Pausar"
                     durationLabel.text = formatTime(player.duration)
                     updateSeekBar()
@@ -1133,6 +1152,7 @@ class MainActivity : Activity() {
         if (player == null) { nowPlaying.text = "Elige una canción de MI MÚSICA."; return }
         if (player.isPlaying) { player.pause(); playPauseButton.text = "▶"; playPauseButton.contentDescription = "Reproducir" }
         else { player.start(); playPauseButton.text = "Ⅱ"; playPauseButton.contentDescription = "Pausar"; updateSeekBar() }
+        updateMediaNotification()
     }
 
     private fun updateSeekBar() {
@@ -1187,8 +1207,23 @@ class MainActivity : Activity() {
         return super.dispatchTouchEvent(event)
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        when (intent.action) {
+            ACTION_MEDIA_PLAY -> if (mediaPlayer?.isPlaying != true) togglePlayback()
+            ACTION_MEDIA_PAUSE -> if (mediaPlayer?.isPlaying == true) togglePlayback()
+            ACTION_MEDIA_NEXT -> playAdjacentTrack(1)
+            ACTION_MEDIA_PREVIOUS -> playAdjacentTrack(-1)
+        }
+    }
+
     override fun onDestroy() {
         playerHandler.removeCallbacksAndMessages(null)
+        equalizer?.release()
+        equalizer = null
+        mediaSession?.release()
+        mediaSession = null
+        (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(notificationId)
         titleScrollAnimator?.cancel()
         mediaPlayer?.release()
         mediaPlayer = null
