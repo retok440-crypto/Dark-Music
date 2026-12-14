@@ -65,6 +65,9 @@ class MainActivity : Activity() {
     private lateinit var seekBar: SeekBar
     private val playerHandler = Handler(Looper.getMainLooper())
     private var currentTrackName = ""
+    private var currentTabIndex = 0
+    private var swipeDownX = 0f
+    private var swipeDownY = 0f
     private var currentTrackUri: Uri? = null
     private val playbackQueue = mutableListOf<Pair<Uri, String>>()
     private var shuffleEnabled = false
@@ -348,6 +351,8 @@ class MainActivity : Activity() {
     }
 
     private fun showTab(selected: Int) {
+        if (selected !in 0..2) return
+        currentTabIndex = selected
         val content = findViewById<View>(android.R.id.content) as? FrameLayout ?: return
         val shell = content.getChildAt(0) as? LinearLayout ?: return
         val pageFrame = shell.getChildAt(0) as? FrameLayout ?: return
@@ -829,7 +834,7 @@ class MainActivity : Activity() {
     private fun togglePlayback() {
         val player = mediaPlayer
         if (player == null) { nowPlaying.text = "Elige una canción de MI MÚSICA."; return }
-        if (player.isPlaying) { player.pause(); playPauseButton.text = "REPRODUCIR" }
+        if (player.isPlaying) { player.pause(); playPauseButton.text = "▶"; playPauseButton.contentDescription = "Reproducir" }
         else { player.start(); playPauseButton.text = "Ⅱ"; playPauseButton.contentDescription = "Pausar"; updateSeekBar() }
     }
 
@@ -860,6 +865,29 @@ class MainActivity : Activity() {
             } else candidate
         }
         playTrack(tracks[next].first, tracks[next].second)
+    }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                swipeDownX = event.x
+                swipeDownY = event.y
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                val dx = event.x - swipeDownX
+                val dy = event.y - swipeDownY
+                val contentHeight = window.decorView.height - dp(58)
+                val horizontalSwipe = kotlin.math.abs(dx) > dp(72) &&
+                    kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.25f &&
+                    swipeDownY < contentHeight
+                if (horizontalSwipe) {
+                    if (dx < 0) showTab((currentTabIndex + 1).coerceAtMost(2))
+                    else showTab((currentTabIndex - 1).coerceAtLeast(0))
+                    return true
+                }
+            }
+        }
+        return super.dispatchTouchEvent(event)
     }
 
     override fun onDestroy() {
