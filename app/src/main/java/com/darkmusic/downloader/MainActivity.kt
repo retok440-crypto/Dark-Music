@@ -119,7 +119,7 @@ class MainActivity : Activity() {
         waveBackground = WaveBackgroundDrawable()
         buildUi()
         if (settingsPrefs.getBoolean("keep_screen_on", false)) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        if (!settingsPrefs.getBoolean("animate_waves", true)) waveBackground?.stop()
+        waveBackground?.setTheme(settingsPrefs.getInt("visual_theme", 0))
     }
 
     private fun buildUi() {
@@ -811,6 +811,7 @@ class MainActivity : Activity() {
         private var deepColor = Color.rgb(7, 13, 17)
         private var phase = 0f
         private var audioLevel = 0f
+        private var visualTheme = 0
         private var running = false
 
         fun setPalette(base: Int, deep: Int) {
@@ -821,6 +822,12 @@ class MainActivity : Activity() {
 
         fun setAudioLevel(level: Float) {
             audioLevel = (audioLevel * 0.72f + level * 0.28f).coerceIn(0f, 1f)
+        }
+
+        fun setTheme(theme: Int) {
+            visualTheme = theme.coerceIn(0, 3)
+            if (visualTheme == 0) stop() else start()
+            invalidateSelf()
         }
 
         override fun draw(canvas: Canvas) {
@@ -835,26 +842,68 @@ class MainActivity : Activity() {
             paint.shader = null
             val height = b.height().toFloat()
             val width = b.width().toFloat()
+            if (visualTheme == 0) return
+
             val strength = 0.10f + audioLevel * 0.23f
-            for (layer in 0..2) {
-                val center = height * (0.43f + layer * 0.19f)
-                val amplitude = height * (strength + layer * 0.025f)
-                path.reset()
-                path.moveTo(0f, height)
-                val step = (width / 36f).coerceAtLeast(1f)
-                var x = 0f
-                while (x <= width + step) {
-                    val wave = kotlin.math.sin((x / width * 6.2f) + phase + layer * 1.35f)
-                    val detail = kotlin.math.sin((x / width * 12.0f) - phase * 0.7f + layer)
-                    val y = center + wave * amplitude + detail * amplitude * 0.22f
-                    path.lineTo(x, y)
-                    x += step
+            when (visualTheme) {
+                1 -> {
+                    // Olas suaves que recorren la pantalla y reaccionan al audio.
+                    for (layer in 0..2) {
+                        val center = height * (0.43f + layer * 0.19f)
+                        val amplitude = height * (strength + layer * 0.025f)
+                        path.reset()
+                        path.moveTo(0f, height)
+                        val step = (width / 36f).coerceAtLeast(1f)
+                        var x = 0f
+                        while (x <= width + step) {
+                            val wave = kotlin.math.sin((x / width * 6.2f) + phase + layer * 1.35f)
+                            val detail = kotlin.math.sin((x / width * 12.0f) - phase * 0.7f + layer)
+                            path.lineTo(x, center + wave * amplitude + detail * amplitude * 0.22f)
+                            x += step
+                        }
+                        path.lineTo(width, height)
+                        path.close()
+                        paint.color = blend(baseColor, Color.WHITE, 0.10f + layer * 0.07f)
+                        paint.alpha = 45 + layer * 24
+                        canvas.drawPath(path, paint)
+                    }
                 }
-                path.lineTo(width, height)
-                path.close()
-                paint.color = blend(baseColor, Color.WHITE, 0.10f + layer * 0.07f)
-                paint.alpha = 45 + layer * 24
-                canvas.drawPath(path, paint)
+                2 -> {
+                    // Gota de luz en el centro: anillos que se expanden hasta los bordes al ritmo.
+                    val cx = b.exactCenterX()
+                    val cy = b.exactCenterY()
+                    val maxRadius = kotlin.math.hypot(width.toDouble(), height.toDouble()).toFloat() * 0.58f
+                    val beat = 0.78f + audioLevel * 0.55f
+                    for (ring in 0..2) {
+                        val progress = ((phase * 0.10f * beat + ring * 0.34f) % 1f)
+                        val radius = maxRadius * progress
+                        paint.style = Paint.Style.STROKE
+                        paint.strokeWidth = dp(2).toFloat() + audioLevel * dp(3)
+                        paint.color = blend(baseColor, Color.WHITE, 0.22f + ring * 0.12f)
+                        paint.alpha = ((1f - progress) * (65f + audioLevel * 90f)).toInt().coerceIn(0, 180)
+                        canvas.drawCircle(cx, cy, radius, paint)
+                    }
+                    paint.style = Paint.Style.FILL
+                    val glowRadius = dp(34).toFloat() + audioLevel * dp(28)
+                    paint.color = blend(baseColor, Color.WHITE, 0.18f)
+                    paint.alpha = 55 + (audioLevel * 70).toInt()
+                    canvas.drawCircle(cx, cy, glowRadius, paint)
+                }
+                3 -> {
+                    // Aurora: bandas diagonales luminosas que respiran con el ritmo.
+                    for (layer in 0..3) {
+                        val bandWidth = width * (0.22f + audioLevel * 0.10f)
+                        val offset = ((phase * (0.22f + layer * 0.035f) + layer * width * 0.34f) % (width + bandWidth)) - bandWidth
+                        paint.shader = LinearGradient(
+                            offset, height.toFloat(), offset + bandWidth, 0f,
+                            intArrayOf(Color.TRANSPARENT, blend(baseColor, Color.WHITE, 0.25f + audioLevel * 0.25f), Color.TRANSPARENT),
+                            null, Shader.TileMode.CLAMP
+                        )
+                        paint.alpha = 28 + layer * 9 + (audioLevel * 35).toInt()
+                        canvas.drawRect(0f, 0f, width, height, paint)
+                        paint.shader = null
+                    }
+                }
             }
             paint.alpha = 255
             if (running) {
@@ -873,7 +922,7 @@ class MainActivity : Activity() {
 
         override fun onBoundsChange(bounds: android.graphics.Rect) {
             super.onBoundsChange(bounds)
-            if (!running) start()
+            if (!running && visualTheme != 0) start()
         }
 
         fun start() {
@@ -1330,29 +1379,52 @@ class MainActivity : Activity() {
             setTextColor(Color.WHITE)
             isChecked = settingsPrefs.getBoolean("keep_screen_on", false)
         }
-        val animateWaves = android.widget.CheckBox(this).apply {
-            text = "Animar el fondo con ondas"
-            setTextColor(Color.WHITE)
-            isChecked = settingsPrefs.getBoolean("animate_waves", true)
+        val themeLabels = arrayOf(
+            "Color de carátula (sin movimiento)",
+            "Olas animadas",
+            "Gota central expansiva",
+            "Aurora rítmica"
+        )
+        val themeGroup = android.widget.RadioGroup(this).apply {
+            orientation = android.widget.RadioGroup.VERTICAL
+        }
+        val selectedTheme = settingsPrefs.getInt("visual_theme", 0).coerceIn(0, 3)
+        themeLabels.forEachIndexed { index, label ->
+            themeGroup.addView(android.widget.RadioButton(this).apply {
+                text = label
+                tag = index
+                setTextColor(Color.WHITE)
+                isChecked = index == selectedTheme
+                buttonTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                setPadding(dp(4), dp(5), dp(4), dp(5))
+            })
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(18), dp(8), dp(18), dp(4))
+            addView(TextView(this@MainActivity).apply {
+                text = "Tema visual del reproductor"
+                textSize = 14f
+                setTextColor(Color.LTGRAY)
+                setPadding(0, 0, 0, dp(4))
+            })
+            addView(themeGroup)
             addView(keepScreen)
-            addView(animateWaves)
         }
         android.app.AlertDialog.Builder(this)
             .setTitle("Ajustes del reproductor")
             .setView(content)
             .setPositiveButton("Guardar") { _, _ ->
+                val checked = themeGroup.findViewById<android.widget.RadioButton>(themeGroup.checkedRadioButtonId)
+                val theme = (checked?.tag as? Int) ?: selectedTheme
                 settingsPrefs.edit()
                     .putBoolean("keep_screen_on", keepScreen.isChecked)
-                    .putBoolean("animate_waves", animateWaves.isChecked)
+                    .putInt("visual_theme", theme)
                     .apply()
                 if (keepScreen.isChecked) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
                 else window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                if (animateWaves.isChecked) waveBackground?.start() else waveBackground?.stop()
-                toast("Ajustes guardados.")
+                waveBackground?.setTheme(theme)
+                toast("Tema visual actualizado.")
             }
             .setNegativeButton("Cancelar", null)
             .show()
