@@ -1176,76 +1176,222 @@ class MainActivity : Activity() {
         if (::libraryPageContent.isInitialized) renderLibraryPage()
     }
 
+    private var libraryOpenFolder: String? = null
+    private var librarySearchText = ""
+    private var librarySortByName = true
+
+    private fun libraryTrackDuration(uri: Uri): String {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(this, uri)
+            val ms = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+            val total = ms / 1000
+            "%d:%02d".format(total / 60, total % 60)
+        } catch (_: Exception) { "--:--" }
+        finally { try { retriever.release() } catch (_: Exception) {} }
+    }
+
+    private fun libraryArtwork(uri: Uri): Bitmap? {
+        val retriever = MediaMetadataRetriever()
+        return try {
+            retriever.setDataSource(this, uri)
+            retriever.embeddedPicture?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+        } catch (_: Exception) { null }
+        finally { try { retriever.release() } catch (_: Exception) {} }
+    }
+
+    private fun libraryTracksForFolder(folderValue: String): List<Pair<Uri, String>> {
+        return libraryTracks.filter { pair ->
+            runCatching {
+                DocumentsContract.getTreeDocumentId(pair.first) == DocumentsContract.getTreeDocumentId(Uri.parse(folderValue))
+            }.getOrDefault(false)
+        }
+    }
+
     private fun renderLibraryPage() {
         if (!::libraryPageContent.isInitialized) return
         libraryPageContent.removeAllViews()
-        fun heading(label: String) {
-            libraryPageContent.addView(TextView(this).apply {
-                text = label; textSize = 15f; setTextColor(Color.rgb(183, 255, 60))
-                setPadding(0, dp(14), 0, dp(7))
+        val accent = Color.rgb(183, 255, 60)
+        fun text(value: String, size: Float, color: Int = Color.WHITE) = TextView(this).apply {
+            text = value; textSize = size; setTextColor(color)
+        }
+        fun action(label: String, callback: () -> Unit) = TextView(this).apply {
+            text = label; textSize = 19f; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE); setPadding(dp(12), dp(8), dp(12), dp(8))
+            setOnClickListener { callback() }
+        }
+        fun addHeader(title: String, back: Boolean) {
+            val bar = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(4), dp(8), dp(4))
+            }
+            if (back) bar.addView(action("‹") { libraryOpenFolder = null; librarySearchText = ""; renderLibraryPage() })
+            bar.addView(text(title, 18f).apply {
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
+            })
+            bar.addView(action("⤨") {
+                val tracks = libraryTracksForFolder(libraryOpenFolder ?: "")
+                if (tracks.isNotEmpty()) playTrack(tracks.shuffled().first().first, tracks.shuffled().first().second)
+            })
+            bar.addView(action("☷") { librarySortByName = !librarySortByName; renderLibraryPage() })
+            bar.addView(action("⋯") {
+                val menu = PopupMenu(this, bar.getChildAt(bar.childCount - 1))
+                menu.menu.add("Actualizar biblioteca").setOnMenuItemClickListener { refreshLibrary(); true }
+                menu.menu.add(if (librarySortByName) "Ordenar por nombre" else "Ordenar por duración")
+                    .setOnMenuItemClickListener { librarySortByName = !librarySortByName; renderLibraryPage(); true }
+                menu.show()
+            })
+            libraryPageContent.addView(bar)
+            val line = View(this).apply { setBackgroundColor(Color.rgb(38, 38, 38)) }
+            libraryPageContent.addView(line, LinearLayout.LayoutParams(-1, dp(1)))
+        }
+        fun folderCard(value: String) {
+            val tree = Uri.parse(value)
+            val name = folderDisplayName(tree)
+            val tracks = libraryTracksForFolder(value)
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(5), dp(5), dp(5), dp(5))
+                setBackground(GradientDrawable().apply {
+                    setColor(Color.rgb(12, 12, 12)); setStroke(dp(1), Color.rgb(48, 48, 48)); cornerRadius = dp(10).toFloat()
+                })
+                setOnClickListener { libraryOpenFolder = value; librarySearchText = ""; renderLibraryPage() }
+            }
+            val cover = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                val bitmap = tracks.firstOrNull()?.first?.let { libraryArtwork(it) }
+                if (bitmap != null) setImageBitmap(bitmap) else {
+                    setImageResource(android.R.drawable.ic_menu_gallery)
+                    setBackgroundColor(Color.rgb(30, 30, 30))
+                }
+            }
+            card.addView(cover, LinearLayout.LayoutParams(-1, dp(112)))
+            card.addView(text(name, 15f).apply {
+                setPadding(dp(5), dp(7), dp(5), dp(5)); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            libraryPageContent.addView(card, LinearLayout.LayoutParams(0, dp(158), 1f).apply {
+                setMargins(dp(5), dp(5), dp(5), dp(8))
             })
         }
-        fun songRow(uri: Uri, name: String) {
+
+        val opened = libraryOpenFolder
+        if (opened == null) {
+            addHeader("Biblioteca", false)
+            val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(8), dp(8), dp(8)) }
+            val folders = selectedFolderUris.toList()
+            folders.chunked(2).forEach { pair ->
+                val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+                pair.forEach { folderCard(it) }
+                if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, dp(158), 1f))
+                // Cards are added to the row to preserve a two-column folder grid.
+                val count = libraryPageContent.childCount
+                val added = libraryPageContent.getChildAt(count - 1)
+                if (added != null) { libraryPageContent.removeView(added); row.addView(added, LinearLayout.LayoutParams(0, dp(158), 1f)) }
+                if (pair.size == 2) {
+                    val second = libraryPageContent.getChildAt(libraryPageContent.childCount - 1)
+                    if (second != null) { libraryPageContent.removeView(second); row.addView(second, LinearLayout.LayoutParams(0, dp(158), 1f)) }
+                }
+                grid.addView(row)
+            }
+            if (folders.isEmpty()) {
+                libraryPageContent.addView(text("No hay carpetas todavía. Agrégalas desde Explorador.", 14f, Color.LTGRAY).apply {
+                    setPadding(dp(16), dp(24), dp(16), dp(24))
+                })
+            } else libraryPageContent.addView(grid)
+            val fav = text("♥  Favoritos  ·  ${favoriteUris.size}", 15f).apply {
+                setPadding(dp(16), dp(18), dp(16), dp(12))
+                setOnClickListener {
+                    val favorite = libraryTracks.filter { favoriteUris.contains(it.first.toString()) }
+                    if (favorite.isNotEmpty()) playTrack(favorite.first().first, favorite.first().second)
+                }
+            }
+            libraryPageContent.addView(fav)
+            libraryPageContent.addView(action("↻  ACTUALIZAR") { refreshLibrary() })
+        } else {
+            val tree = Uri.parse(opened)
+            val folderName = folderDisplayName(tree)
+            addHeader(folderName, true)
+            val search = EditText(this).apply {
+                hint = "⌕  Buscar en esta lista..."
+                setHintTextColor(Color.GRAY); setTextColor(Color.WHITE); textSize = 14f
+                setSingleLine(true); setPadding(dp(14), dp(8), dp(14), dp(8))
+                setBackgroundColor(Color.rgb(18, 18, 18))
+                setText(librarySearchText)
+                addTextChangedListener(object : TextWatcher {
+                    override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+                    override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                        librarySearchText = s?.toString().orEmpty()
+                        renderLibrarySongRows(opened)
+                    }
+                    override fun afterTextChanged(s: Editable?) {}
+                })
+            }
+            libraryPageContent.addView(search, LinearLayout.LayoutParams(-1, dp(48)))
+            val rows = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+            rows.id = android.view.View.generateViewId()
+            libraryPageContent.addView(rows)
+            renderLibrarySongRows(opened, rows)
+        }
+    }
+
+    private fun renderLibrarySongRows(folderValue: String, target: LinearLayout? = null) {
+        val rows = target ?: (0 until libraryPageContent.childCount)
+            .mapNotNull { libraryPageContent.getChildAt(it) as? LinearLayout }
+            .lastOrNull() ?: return
+        rows.removeAllViews()
+        val query = librarySearchText.trim().lowercase()
+        val tracks = libraryTracksForFolder(folderValue).filter { it.second.lowercase().contains(query) }
+            .let { if (librarySortByName) it.sortedBy { p -> p.second.lowercase() } else it }
+        tracks.forEach { (uri, name) ->
             val row = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(8), 0, dp(4), 0)
+                setPadding(dp(10), dp(7), dp(8), dp(7))
             }
+            val cover = ImageView(this).apply {
+                scaleType = ImageView.ScaleType.CENTER_CROP
+                val bitmap = libraryArtwork(uri)
+                if (bitmap != null) setImageBitmap(bitmap) else setImageResource(android.R.drawable.ic_media_play)
+            }
+            row.addView(cover, LinearLayout.LayoutParams(dp(52), dp(52)))
+            val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(4), 0) }
+            details.addView(TextView(this).apply {
+                text = name; textSize = 15f; setTextColor(Color.WHITE); maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+            })
+            details.addView(TextView(this).apply {
+                text = readTrackArtist(uri); textSize = 12f; setTextColor(Color.LTGRAY); maxLines = 1
+            })
+            row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
             row.addView(TextView(this).apply {
-                text = "♫  $name"; textSize = 14f; setTextColor(Color.WHITE)
-                maxLines = 2; layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+                text = libraryTrackDuration(uri); textSize = 12f; setTextColor(Color.LTGRAY)
+                setPadding(dp(4), 0, dp(8), 0)
             })
-            row.addView(Button(this).apply {
-                text = "▶"; contentDescription = "Reproducir $name"
-                setOnClickListener { playTrack(uri, name) }
-            })
-            libraryPageContent.addView(row)
+            row.addView(actionForLibraryTrack(uri, name))
+            row.setOnClickListener { playTrack(uri, name) }
+            rows.addView(row)
         }
-        val refresh = Button(this).apply {
-            text = "↻  ACTUALIZAR"; isAllCaps = false
-            setTextColor(Color.BLACK); setBackgroundColor(Color.rgb(183, 255, 60))
-            setOnClickListener { refreshLibrary() }
-        }
-        libraryPageContent.addView(refresh, LinearLayout.LayoutParams(-1, dp(48)))
-        heading("PLAYLISTS")
-        val favorites = libraryTracks.filter { favoriteUris.contains(it.first.toString()) }
-        val playlistRow = TextView(this).apply {
-            text = "♥  Favoritos  ·  ${favoriteUris.size} guardadas"
-            textSize = 14f; setTextColor(Color.WHITE); setPadding(dp(10), dp(8), dp(8), dp(8))
-        }
-        libraryPageContent.addView(playlistRow)
-        if (favorites.isNotEmpty()) favorites.forEach { songRow(it.first, it.second) }
-        else libraryPageContent.addView(TextView(this).apply {
-            text = if (favoriteUris.isEmpty()) "Aún no tienes canciones favoritas."
-                else "Para reproducir favoritos, agrega su carpeta desde Explorador."
-            setTextColor(Color.LTGRAY); setPadding(dp(12), dp(4), 0, dp(8))
+        if (tracks.isEmpty()) rows.addView(TextView(this).apply {
+            text = "No hay canciones en esta carpeta."; setTextColor(Color.LTGRAY)
+            setPadding(dp(16), dp(24), dp(16), dp(24))
         })
-        heading("CARPETAS DE MÚSICA")
-        if (selectedFolderUris.isEmpty()) {
-            libraryPageContent.addView(TextView(this).apply {
-                text = "No hay carpetas agregadas. Entra en Explorador y pulsa + AGREGAR CARPETA."
-                setTextColor(Color.LTGRAY); setPadding(dp(10), dp(6), 0, dp(10))
-            })
-        } else {
-            selectedFolderUris.forEach { value ->
-                val tree = Uri.parse(value)
-                val label = runCatching {
-                    DocumentsContract.getTreeDocumentId(tree).substringAfterLast(':').substringAfterLast('/')
-                        .ifBlank { "Carpeta de música" }
-                }.getOrDefault("Carpeta de música")
-                val folderRow = TextView(this).apply {
-                    text = "▣  $label"; textSize = 14f; setTextColor(Color.WHITE)
-                    setPadding(dp(10), dp(10), 0, dp(10))
+    }
+
+    private fun actionForLibraryTrack(uri: Uri, name: String): TextView = TextView(this).apply {
+        text = "•••"; textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+        setPadding(dp(12), dp(8), dp(8), dp(8))
+        setOnClickListener {
+            val menu = PopupMenu(this@MainActivity, this)
+            menu.menu.add("Reproducir").setOnMenuItemClickListener { playTrack(uri, name); true }
+            menu.menu.add(if (favoriteUris.contains(uri.toString())) "Quitar de favoritos" else "Agregar a favoritos")
+                .setOnMenuItemClickListener {
+                    if (!favoriteUris.add(uri.toString())) favoriteUris.remove(uri.toString())
+                    getSharedPreferences("dark_music_player", MODE_PRIVATE).edit()
+                        .putStringSet("favorites", favoriteUris.toSet()).apply()
+                    renderLibraryPage(); true
                 }
-                libraryPageContent.addView(folderRow)
-            }
+            menu.show()
         }
-        heading("TODAS LAS CANCIONES  ·  ${libraryTracks.size}")
-        if (libraryTracks.isEmpty()) {
-            libraryPageContent.addView(TextView(this).apply {
-                text = "No se encontraron canciones. Agrega carpetas desde Explorador y actualiza."
-                setTextColor(Color.LTGRAY); setPadding(dp(10), dp(8), 0, dp(8))
-            })
-        } else libraryTracks.forEach { (uri, name) -> songRow(uri, name) }
     }
 
     private fun readTrackArtist(uri: Uri): String {
