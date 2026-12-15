@@ -345,11 +345,6 @@ class MainActivity : Activity() {
             text = "EXPLORADOR"; textSize = 19f; letterSpacing = 0.12f
             setTextColor(Color.rgb(183, 255, 60)); gravity = Gravity.CENTER
         }
-        val explorerDescription = TextView(this).apply {
-            text = "Selecciona las carpetas del teléfono donde guardas tu música. DARK MUSIC buscará archivos de audio dentro de ellas."
-            textSize = 14f; setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
-            setPadding(0, dp(12), 0, dp(18))
-        }
         val addFolderButton = Button(this).apply {
             text = "+ AGREGAR CARPETA"; isAllCaps = false
             setTextColor(Color.BLACK); setBackgroundColor(Color.rgb(183, 255, 60))
@@ -367,7 +362,6 @@ class MainActivity : Activity() {
             setOnClickListener { refreshLibrary() }
         }
         explorerPage.addView(explorerHeader, LinearLayout.LayoutParams(-1, dp(42)))
-        explorerPage.addView(explorerDescription, LinearLayout.LayoutParams(-1, -2))
         explorerPage.addView(addFolderButton, LinearLayout.LayoutParams(-1, dp(52)))
         explorerPage.addView(explorerFolders, LinearLayout.LayoutParams(-1, -2))
         explorerPage.addView(explorerStatus, LinearLayout.LayoutParams(-1, -2))
@@ -385,11 +379,6 @@ class MainActivity : Activity() {
             text = "BIBLIOTECA"; textSize = 20f; letterSpacing = 0.12f
             gravity = Gravity.CENTER; setTextColor(Color.rgb(183, 255, 60))
         }, LinearLayout.LayoutParams(-1, dp(48)))
-        libraryPage.addView(TextView(this).apply {
-            text = "Tus playlists, carpetas y canciones en un solo lugar."
-            textSize = 13f; gravity = Gravity.CENTER; setTextColor(Color.LTGRAY)
-            setPadding(0, 0, 0, dp(12))
-        }, LinearLayout.LayoutParams(-1, -2))
         libraryPageContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         libraryPage.addView(libraryPageContent, LinearLayout.LayoutParams(-1, -2))
         val libraryPageContainer = LinearLayout(this).apply {
@@ -411,10 +400,10 @@ class MainActivity : Activity() {
                 isFocusable = true
                 setOnClickListener { showTab(index) }
             }
-        downloaderTab = createBottomTab(R.drawable.ic_download, "Descargador", 0)
-        playerTab = createBottomTab(R.drawable.ic_music, "Reproductor", 1)
-        explorerTab = createBottomTab(R.drawable.ic_folder, "Explorador", 2)
-        libraryTab = createBottomTab(R.drawable.ic_queue, "Biblioteca", 3)
+        downloaderTab = createBottomTab(R.drawable.ic_nav_download, "Descargador", 0)
+        playerTab = createBottomTab(R.drawable.ic_nav_player, "Reproductor", 1)
+        explorerTab = createBottomTab(R.drawable.ic_nav_explorer, "Explorador", 2)
+        libraryTab = createBottomTab(R.drawable.ic_nav_library, "Biblioteca", 3)
         downloaderTab.setOnClickListener { showTab(0) }
         playerTab.setOnClickListener { showTab(1) }
         explorerTab.setOnClickListener { showTab(2) }
