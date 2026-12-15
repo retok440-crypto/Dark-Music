@@ -49,6 +49,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
     private lateinit var urlInput: EditText
@@ -1179,31 +1180,39 @@ class MainActivity : Activity() {
     private var libraryOpenFolder: String? = null
     private var librarySearchText = ""
     private var librarySortByName = true
+    private data class LibraryTrackMeta(val artist: String, val duration: String, val artwork: Bitmap?)
+    private val libraryMetaCache = java.util.concurrent.ConcurrentHashMap<String, LibraryTrackMeta>()
+    private val libraryMetaExecutor = Executors.newFixedThreadPool(2)
+    private val libraryMainHandler = Handler(Looper.getMainLooper())
 
-    private fun libraryTrackDuration(uri: Uri): String {
-        val retriever = MediaMetadataRetriever()
-        return try {
-            retriever.setDataSource(this, uri)
-            val ms = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
-            val total = ms / 1000
-            "%d:%02d".format(total / 60, total % 60)
-        } catch (_: Exception) { "--:--" }
-        finally { try { retriever.release() } catch (_: Exception) {} }
-    }
-
-    private fun libraryArtwork(uri: Uri): Bitmap? {
-        val retriever = MediaMetadataRetriever()
-        return try {
-            retriever.setDataSource(this, uri)
-            retriever.embeddedPicture?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
-        } catch (_: Exception) { null }
-        finally { try { retriever.release() } catch (_: Exception) {} }
+    private fun loadLibraryMeta(uri: Uri, callback: (LibraryTrackMeta) -> Unit) {
+        val key = uri.toString()
+        val cached = libraryMetaCache[key]
+        if (cached != null) { callback(cached); return }
+        libraryMetaExecutor.execute {
+            val retriever = MediaMetadataRetriever()
+            val meta = try {
+                retriever.setDataSource(this, uri)
+                val artist = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST)
+                    ?.trim()?.takeIf { it.isNotEmpty() } ?: "Sin artista"
+                val millis = retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                val seconds = millis / 1000
+                val duration = "%d:%02d".format(seconds / 60, seconds % 60)
+                val bytes = retriever.embeddedPicture
+                val artwork = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                LibraryTrackMeta(artist, duration, artwork)
+            } catch (_: Exception) {
+                LibraryTrackMeta("Sin artista", "--:--", null)
+            } finally { try { retriever.release() } catch (_: Exception) {} }
+            libraryMetaCache[key] = meta
+            libraryMainHandler.post { callback(meta) }
+        }
     }
 
     private fun libraryTracksForFolder(folderValue: String): List<Pair<Uri, String>> {
         return libraryTracks.filter { pair ->
             runCatching {
-                DocumentsContract.getTreeDocumentId(pair.first) == DocumentsContract.getTreeDocumentId(Uri.parse(folderValue))
+                DocumentsContract.getDocumentId(pair.first).startsWith(DocumentsContract.getTreeDocumentId(Uri.parse(folderValue)).trimEnd('/') + "/")
             }.getOrDefault(false)
         }
     }
@@ -1260,13 +1269,16 @@ class MainActivity : Activity() {
             }
             val cover = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                val bitmap = tracks.firstOrNull()?.first?.let { libraryArtwork(it) }
-                if (bitmap != null) setImageBitmap(bitmap) else {
-                    setImageResource(android.R.drawable.ic_menu_gallery)
-                    setBackgroundColor(Color.rgb(30, 30, 30))
-                }
+                setImageResource(android.R.drawable.ic_menu_gallery)
+                setBackgroundColor(Color.rgb(30, 30, 30))
             }
             card.addView(cover, LinearLayout.LayoutParams(-1, dp(112)))
+            tracks.firstOrNull()?.first?.let { uri ->
+                cover.tag = uri.toString()
+                loadLibraryMeta(uri) { meta ->
+                    if (cover.tag == uri.toString() && meta.artwork != null) cover.setImageBitmap(meta.artwork)
+                }
+            }
             card.addView(text(name, 15f).apply {
                 setPadding(dp(5), dp(7), dp(5), dp(5)); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             })
@@ -1275,7 +1287,6 @@ class MainActivity : Activity() {
 
         val opened = libraryOpenFolder
         if (opened == null) {
-            addHeader("Biblioteca", false)
             val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(8), dp(8), dp(8)) }
             val folders = selectedFolderUris.toList()
             folders.chunked(2).forEach { pair ->
@@ -1344,8 +1355,8 @@ class MainActivity : Activity() {
             }
             val cover = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                val bitmap = libraryArtwork(uri)
-                if (bitmap != null) setImageBitmap(bitmap) else setImageResource(android.R.drawable.ic_media_play)
+                setImageResource(android.R.drawable.ic_media_play)
+                tag = uri.toString()
             }
             row.addView(cover, LinearLayout.LayoutParams(dp(52), dp(52)))
             val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, dp(4), 0) }
@@ -1353,14 +1364,23 @@ class MainActivity : Activity() {
                 text = name; textSize = 15f; setTextColor(Color.WHITE); maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             })
-            details.addView(TextView(this).apply {
-                text = readTrackArtist(uri); textSize = 12f; setTextColor(Color.LTGRAY); maxLines = 1
-            })
+            val artistView = TextView(this).apply {
+                text = "Cargando…"; textSize = 12f; setTextColor(Color.LTGRAY); maxLines = 1
+            }
+            details.addView(artistView)
             row.addView(details, LinearLayout.LayoutParams(0, -2, 1f))
-            row.addView(TextView(this).apply {
-                text = libraryTrackDuration(uri); textSize = 12f; setTextColor(Color.LTGRAY)
+            val durationView = TextView(this).apply {
+                text = ""; textSize = 12f; setTextColor(Color.LTGRAY)
                 setPadding(dp(4), 0, dp(8), 0)
-            })
+            }
+            row.addView(durationView)
+            loadLibraryMeta(uri) { meta ->
+                if (cover.tag == uri.toString()) {
+                    meta.artwork?.let { cover.setImageBitmap(it) }
+                    artistView.text = meta.artist
+                    durationView.text = meta.duration
+                }
+            }
             row.addView(actionForLibraryTrack(uri, name))
             row.setOnClickListener { playTrack(uri, name) }
             rows.addView(row)
