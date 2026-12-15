@@ -1246,7 +1246,7 @@ class MainActivity : Activity() {
             val line = View(this).apply { setBackgroundColor(Color.rgb(38, 38, 38)) }
             libraryPageContent.addView(line, LinearLayout.LayoutParams(-1, dp(1)))
         }
-        fun folderCard(value: String) {
+        fun folderCard(value: String): LinearLayout {
             val tree = Uri.parse(value)
             val name = folderDisplayName(tree)
             val tracks = libraryTracksForFolder(value)
@@ -1270,9 +1270,7 @@ class MainActivity : Activity() {
             card.addView(text(name, 15f).apply {
                 setPadding(dp(5), dp(7), dp(5), dp(5)); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             })
-            libraryPageContent.addView(card, LinearLayout.LayoutParams(0, dp(158), 1f).apply {
-                setMargins(dp(5), dp(5), dp(5), dp(8))
-            })
+            return card
         }
 
         val opened = libraryOpenFolder
@@ -1282,16 +1280,12 @@ class MainActivity : Activity() {
             val folders = selectedFolderUris.toList()
             folders.chunked(2).forEach { pair ->
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                pair.forEach { folderCard(it) }
-                if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, dp(158), 1f))
-                // Cards are added to the row to preserve a two-column folder grid.
-                val count = libraryPageContent.childCount
-                val added = libraryPageContent.getChildAt(count - 1)
-                if (added != null) { libraryPageContent.removeView(added); row.addView(added, LinearLayout.LayoutParams(0, dp(158), 1f)) }
-                if (pair.size == 2) {
-                    val second = libraryPageContent.getChildAt(libraryPageContent.childCount - 1)
-                    if (second != null) { libraryPageContent.removeView(second); row.addView(second, LinearLayout.LayoutParams(0, dp(158), 1f)) }
+                pair.forEach { value ->
+                    row.addView(folderCard(value), LinearLayout.LayoutParams(0, dp(158), 1f).apply {
+                        setMargins(dp(5), dp(5), dp(5), dp(8))
+                    })
                 }
+                if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, dp(158), 1f))
                 grid.addView(row)
             }
             if (folders.isEmpty()) {
