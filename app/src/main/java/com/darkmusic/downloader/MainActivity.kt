@@ -134,7 +134,7 @@ class MainActivity : Activity() {
         val pages = FrameLayout(this)
         rootContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(18), dp(20), dp(18))
+            setPadding(dp(20), dp(10), dp(20), dp(18))
             setBackgroundColor(Color.rgb(9, 11, 15))
         }
         val downloaderScroll = ScrollView(this).apply {
@@ -334,16 +334,12 @@ class MainActivity : Activity() {
 
         val explorerPage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(18), dp(22), dp(18))
+            setPadding(dp(22), dp(10), dp(22), dp(18))
             setBackgroundColor(Color.rgb(9, 11, 15))
         }
         val explorerScroll = ScrollView(this).apply {
             isFillViewport = true
             addView(explorerPage)
-        }
-        val explorerHeader = TextView(this).apply {
-            text = "EXPLORADOR"; textSize = 19f; letterSpacing = 0.12f
-            setTextColor(Color.rgb(183, 255, 60)); gravity = Gravity.CENTER
         }
         val addFolderButton = Button(this).apply {
             text = "+ AGREGAR CARPETA"; isAllCaps = false
@@ -361,7 +357,6 @@ class MainActivity : Activity() {
             setTextColor(Color.BLACK); setBackgroundColor(Color.rgb(183, 255, 60))
             setOnClickListener { refreshLibrary() }
         }
-        explorerPage.addView(explorerHeader, LinearLayout.LayoutParams(-1, dp(42)))
         explorerPage.addView(addFolderButton, LinearLayout.LayoutParams(-1, dp(52)))
         explorerPage.addView(explorerFolders, LinearLayout.LayoutParams(-1, -2))
         explorerPage.addView(explorerStatus, LinearLayout.LayoutParams(-1, -2))
@@ -375,10 +370,6 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(9, 11, 15))
         }
         val libraryScroll = ScrollView(this).apply { isFillViewport = true; addView(libraryPage) }
-        libraryPage.addView(TextView(this).apply {
-            text = "BIBLIOTECA"; textSize = 20f; letterSpacing = 0.12f
-            gravity = Gravity.CENTER; setTextColor(Color.rgb(183, 255, 60))
-        }, LinearLayout.LayoutParams(-1, dp(48)))
         libraryPageContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         libraryPage.addView(libraryPageContent, LinearLayout.LayoutParams(-1, -2))
         val libraryPageContainer = LinearLayout(this).apply {
