@@ -64,10 +64,10 @@ class MainActivity : Activity() {
     private lateinit var artistLabel: TextView
     private lateinit var elapsedLabel: TextView
     private lateinit var durationLabel: TextView
-    private lateinit var downloaderTab: TextView
-    private lateinit var playerTab: TextView
-    private lateinit var explorerTab: TextView
-    private lateinit var libraryTab: TextView
+    private lateinit var downloaderTab: ImageView
+    private lateinit var playerTab: ImageView
+    private lateinit var explorerTab: ImageView
+    private lateinit var libraryTab: ImageView
     private lateinit var libraryPage: LinearLayout
     private lateinit var libraryPageContent: LinearLayout
     private lateinit var explorerFolders: LinearLayout
@@ -401,26 +401,20 @@ class MainActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
             setBackgroundColor(Color.rgb(12, 15, 20))
         }
-        downloaderTab = TextView(this).apply {
-            text = "⇩  DESCARGADOR"; textSize = 13f; gravity = Gravity.CENTER
-            setTextColor(Color.rgb(183, 255, 60))
-            setOnClickListener { showTab(0) }
-        }
-        playerTab = TextView(this).apply {
-            text = "♫  REPRODUCTOR"; textSize = 13f; gravity = Gravity.CENTER
-            setTextColor(Color.LTGRAY)
-            setOnClickListener { showTab(1) }
-        }
-        explorerTab = TextView(this).apply {
-            text = "▣  EXPLORADOR"; textSize = 12f; gravity = Gravity.CENTER
-            setTextColor(Color.LTGRAY)
-            setOnClickListener { showTab(2) }
-        }
-        libraryTab = TextView(this).apply {
-            text = "▤  BIBLIOTECA"; textSize = 11f; gravity = Gravity.CENTER
-            setTextColor(Color.LTGRAY)
-            setOnClickListener { showTab(3) }
-        }
+        fun createBottomTab(iconRes: Int, description: String, index: Int): ImageView =
+            ImageView(this).apply {
+                setImageResource(iconRes)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                setPadding(dp(18), dp(16), dp(18), dp(16))
+                contentDescription = description
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { showTab(index) }
+            }
+        downloaderTab = createBottomTab(R.drawable.ic_download, "Descargador", 0)
+        playerTab = createBottomTab(R.drawable.ic_music, "Reproductor", 1)
+        explorerTab = createBottomTab(R.drawable.ic_folder, "Explorador", 2)
+        libraryTab = createBottomTab(R.drawable.ic_queue, "Biblioteca", 3)
         downloaderTab.setOnClickListener { showTab(0) }
         playerTab.setOnClickListener { showTab(1) }
         explorerTab.setOnClickListener { showTab(2) }
@@ -661,10 +655,11 @@ class MainActivity : Activity() {
             pageFrame.getChildAt(index).visibility = if (index == selected) View.VISIBLE else View.GONE
         }
         val active = Color.rgb(183, 255, 60)
-        downloaderTab.setTextColor(if (selected == 0) active else Color.LTGRAY)
-        playerTab.setTextColor(if (selected == 1) active else Color.LTGRAY)
-        explorerTab.setTextColor(if (selected == 2) active else Color.LTGRAY)
-        libraryTab.setTextColor(if (selected == 3) active else Color.LTGRAY)
+        val inactive = Color.LTGRAY
+        downloaderTab.imageTintList = android.content.res.ColorStateList.valueOf(if (selected == 0) active else inactive)
+        playerTab.imageTintList = android.content.res.ColorStateList.valueOf(if (selected == 1) active else inactive)
+        explorerTab.imageTintList = android.content.res.ColorStateList.valueOf(if (selected == 2) active else inactive)
+        libraryTab.imageTintList = android.content.res.ColorStateList.valueOf(if (selected == 3) active else inactive)
         if (selected == 3) renderLibraryPage()
     }
 
