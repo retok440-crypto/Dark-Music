@@ -1145,36 +1145,48 @@ class MainActivity : Activity() {
 
 
     private fun refreshLibrary() {
-        if (!::libraryContainer.isInitialized) return
+        if (!::libraryContainer.isInitialized || libraryRefreshRunning) return
+        libraryRefreshRunning = true
         libraryContainer.removeAllViews()
-        rebuildLibraryFromFolders()
-        libraryTracks.forEach { (uri, name) ->
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            }
-            row.addView(TextView(this).apply {
-                text = name; textSize = 14f; setTextColor(Color.WHITE); maxLines = 2
-                layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
-            })
-            row.addView(Button(this).apply {
-                text = "▶"; contentDescription = "Reproducir $name"
-                setOnClickListener { animatePlayerButton(it); playTrack(uri, name) }
-            })
-            libraryContainer.addView(row)
-        }
-        val count = libraryTracks.size
         libraryContainer.addView(TextView(this).apply {
-            text = if (count == 0) {
-                if (selectedFolderUris.isEmpty()) "Abre EXPLORADOR y selecciona las carpetas que contienen música."
-                else "No se encontraron audios en las carpetas seleccionadas."
-            } else "${count} canción(es) encontradas en las carpetas seleccionadas."
-            setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
-            setPadding(8, 12, 8, 12)
+            text = "Actualizando biblioteca…"; setTextColor(Color.LTGRAY)
+            gravity = Gravity.CENTER; setPadding(dp(8), dp(16), dp(8), dp(16))
         })
-        if (::explorerStatus.isInitialized) {
-            explorerStatus.text = "${selectedFolderUris.size} carpeta(s) · ${count} audio(s) encontrados."
+        libraryMetaExecutor.execute {
+            rebuildLibraryFromFolders()
+            libraryMainHandler.post {
+                libraryRefreshRunning = false
+                if (isFinishing || isDestroyed) return@post
+                libraryContainer.removeAllViews()
+                libraryTracks.forEach { (uri, name) ->
+                    val row = LinearLayout(this).apply {
+                        orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    }
+                    row.addView(TextView(this).apply {
+                        text = name; textSize = 14f; setTextColor(Color.WHITE); maxLines = 2
+                        layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+                    })
+                    row.addView(Button(this).apply {
+                        text = "▶"; contentDescription = "Reproducir $name"
+                        setOnClickListener { animatePlayerButton(it); playTrack(uri, name) }
+                    })
+                    libraryContainer.addView(row)
+                }
+                val count = libraryTracks.size
+                libraryContainer.addView(TextView(this).apply {
+                    text = if (count == 0) {
+                        if (selectedFolderUris.isEmpty()) "Abre EXPLORADOR y selecciona las carpetas que contienen música."
+                        else "No se encontraron audios en las carpetas seleccionadas."
+                    } else "${count} canción(es) encontradas en las carpetas seleccionadas."
+                    setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
+                    setPadding(8, 12, 8, 12)
+                })
+                if (::explorerStatus.isInitialized) {
+                    explorerStatus.text = "${selectedFolderUris.size} carpeta(s) · ${count} audio(s) encontrados."
+                }
+                if (::libraryPageContent.isInitialized) renderLibraryPage()
+            }
         }
-        if (::libraryPageContent.isInitialized) renderLibraryPage()
     }
 
     private var libraryOpenFolder: String? = null
@@ -1184,6 +1196,7 @@ class MainActivity : Activity() {
     private val libraryMetaCache = java.util.concurrent.ConcurrentHashMap<String, LibraryTrackMeta>()
     private val libraryMetaExecutor = Executors.newFixedThreadPool(2)
     private val libraryMainHandler = Handler(Looper.getMainLooper())
+    @Volatile private var libraryRefreshRunning = false
 
     private fun loadLibraryMeta(uri: Uri, callback: (LibraryTrackMeta) -> Unit) {
         val key = uri.toString()
@@ -1199,7 +1212,7 @@ class MainActivity : Activity() {
                 val seconds = millis / 1000
                 val duration = "%d:%02d".format(seconds / 60, seconds % 60)
                 val bytes = retriever.embeddedPicture
-                val artwork = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size) }
+                val artwork = bytes?.let { BitmapFactory.decodeByteArray(it, 0, it.size, BitmapFactory.Options().apply { inSampleSize = 4 }) }
                 LibraryTrackMeta(artist, duration, artwork)
             } catch (_: Exception) {
                 LibraryTrackMeta("Sin artista", "--:--", null)
