@@ -647,8 +647,7 @@ class MainActivity : Activity() {
                     }
                 }
             }
-        })
-        android.app.AlertDialog.Builder(this).setView(panel).setPositiveButton("Listo", null).show()
+        })        android.app.AlertDialog.Builder(this).setView(panel).setPositiveButton("Listo", null).show()
     }
 
     private fun showTab(selected: Int) {
@@ -1223,6 +1222,9 @@ class MainActivity : Activity() {
     }
 
     private fun libraryTracksForFolder(folderValue: String): List<Pair<Uri, String>> {
+        if (folderValue == "darkmusic://favorites") {
+            return libraryTracks.filter { favoriteUris.contains(it.first.toString()) }
+        }
         return libraryTracks.filter { pair ->
             runCatching {
                 DocumentsContract.getDocumentId(pair.first).startsWith(DocumentsContract.getTreeDocumentId(Uri.parse(folderValue)).trimEnd('/') + "/")
@@ -1252,15 +1254,21 @@ class MainActivity : Activity() {
                 setTypeface(null, android.graphics.Typeface.BOLD)
                 layoutParams = LinearLayout.LayoutParams(0, dp(52), 1f)
             })
-            bar.addView(action("⤨") {
+            bar.addView(actionIcon(R.drawable.ic_shuffle, "Reproducir carpeta aleatoriamente") { _ ->
                 val tracks = libraryTracksForFolder(libraryOpenFolder ?: "")
-                if (tracks.isNotEmpty()) playTrack(tracks.shuffled().first().first, tracks.shuffled().first().second)
+                if (tracks.isNotEmpty()) {
+                    val selected = tracks.random()
+                    playTrack(selected.first, selected.second)
+                } else toast("Esta carpeta no tiene canciones.")
             })
-            bar.addView(action("☷") { librarySortByName = !librarySortByName; renderLibraryPage() })
-            bar.addView(action("⋯") {
-                val menu = PopupMenu(this, bar.getChildAt(bar.childCount - 1))
+            bar.addView(actionIcon(R.drawable.ic_queue, "Cambiar orden de canciones") { _ ->
+                librarySortByName = !librarySortByName
+                renderLibraryPage()
+            })
+            bar.addView(actionIcon(R.drawable.ic_more, "Más opciones") { anchor ->
+                val menu = PopupMenu(this, anchor)
                 menu.menu.add("Actualizar biblioteca").setOnMenuItemClickListener { refreshLibrary(); true }
-                menu.menu.add(if (librarySortByName) "Ordenar por nombre" else "Ordenar por duración")
+                menu.menu.add(if (librarySortByName) "Ordenar por duración" else "Ordenar por nombre")
                     .setOnMenuItemClickListener { librarySortByName = !librarySortByName; renderLibraryPage(); true }
                 menu.show()
             })
@@ -1268,9 +1276,8 @@ class MainActivity : Activity() {
             val line = View(this).apply { setBackgroundColor(Color.rgb(38, 38, 38)) }
             libraryPageContent.addView(line, LinearLayout.LayoutParams(-1, dp(1)))
         }
-        fun folderCard(value: String): LinearLayout {
-            val tree = Uri.parse(value)
-            val name = folderDisplayName(tree)
+        fun folderCard(value: String, favorites: Boolean = false): LinearLayout {
+            val name = if (favorites) "Favoritos · ${favoriteUris.size}" else folderDisplayName(Uri.parse(value))
             val tracks = libraryTracksForFolder(value)
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
@@ -1282,14 +1289,21 @@ class MainActivity : Activity() {
             }
             val cover = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                setImageResource(android.R.drawable.ic_menu_gallery)
                 setBackgroundColor(Color.rgb(30, 30, 30))
+                if (favorites) {
+                    setImageResource(R.drawable.ic_favorite_filled)
+                    imageTintList = android.content.res.ColorStateList.valueOf(Color.rgb(183, 255, 60))
+                    setPadding(dp(34), dp(34), dp(34), dp(34))
+                    scaleType = ImageView.ScaleType.CENTER_INSIDE
+                } else setImageResource(android.R.drawable.ic_menu_gallery)
             }
             card.addView(cover, LinearLayout.LayoutParams(-1, dp(112)))
-            tracks.firstOrNull()?.first?.let { uri ->
-                cover.tag = uri.toString()
-                loadLibraryMeta(uri) { meta ->
-                    if (cover.tag == uri.toString() && meta.artwork != null) cover.setImageBitmap(meta.artwork)
+            if (!favorites) {
+                tracks.firstOrNull()?.first?.let { uri ->
+                    cover.tag = uri.toString()
+                    loadLibraryMeta(uri) { meta ->
+                        if (cover.tag == uri.toString() && meta.artwork != null) cover.setImageBitmap(meta.artwork)
+                    }
                 }
             }
             card.addView(text(name, 15f).apply {
@@ -1297,38 +1311,26 @@ class MainActivity : Activity() {
             })
             return card
         }
-
         val opened = libraryOpenFolder
         if (opened == null) {
             val grid = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(8), dp(8), dp(8)) }
-            val folders = selectedFolderUris.toList()
-            folders.chunked(2).forEach { pair ->
+            val cards = mutableListOf<LinearLayout>()
+            cards.add(folderCard("darkmusic://favorites", favorites = true))
+            selectedFolderUris.forEach { value -> cards.add(folderCard(value)) }
+            cards.chunked(2).forEach { pair ->
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
-                pair.forEach { value ->
-                    row.addView(folderCard(value), LinearLayout.LayoutParams(0, dp(158), 1f).apply {
+                pair.forEach { card ->
+                    row.addView(card, LinearLayout.LayoutParams(0, dp(158), 1f).apply {
                         setMargins(dp(5), dp(5), dp(5), dp(8))
                     })
                 }
                 if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, dp(158), 1f))
                 grid.addView(row)
             }
-            if (folders.isEmpty()) {
-                libraryPageContent.addView(text("No hay carpetas todavía. Agrégalas desde Explorador.", 14f, Color.LTGRAY).apply {
-                    setPadding(dp(16), dp(24), dp(16), dp(24))
-                })
-            } else libraryPageContent.addView(grid)
-            val fav = text("♥  Favoritos  ·  ${favoriteUris.size}", 15f).apply {
-                setPadding(dp(16), dp(18), dp(16), dp(12))
-                setOnClickListener {
-                    val favorite = libraryTracks.filter { favoriteUris.contains(it.first.toString()) }
-                    if (favorite.isNotEmpty()) playTrack(favorite.first().first, favorite.first().second)
-                }
-            }
-            libraryPageContent.addView(fav)
+            libraryPageContent.addView(grid)
             libraryPageContent.addView(action("↻  ACTUALIZAR") { refreshLibrary() })
         } else {
-            val tree = Uri.parse(opened)
-            val folderName = folderDisplayName(tree)
+            val folderName = if (opened == "darkmusic://favorites") "Favoritos" else folderDisplayName(Uri.parse(opened))
             addHeader(folderName, true)
             val search = EditText(this).apply {
                 hint = "⌕  Buscar en esta lista..."
@@ -1404,11 +1406,8 @@ class MainActivity : Activity() {
         })
     }
 
-    private fun actionForLibraryTrack(uri: Uri, name: String): TextView = TextView(this).apply {
-        text = "•••"; textSize = 20f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
-        setPadding(dp(12), dp(8), dp(8), dp(8))
-        setOnClickListener {
-            val menu = PopupMenu(this@MainActivity, this)
+    private fun actionForLibraryTrack(uri: Uri, name: String): ImageView = actionIcon(R.drawable.ic_more, "Opciones de $name") { anchor ->
+            val menu = PopupMenu(this@MainActivity, anchor)
             menu.menu.add("Reproducir").setOnMenuItemClickListener { playTrack(uri, name); true }
             menu.menu.add(if (favoriteUris.contains(uri.toString())) "Quitar de favoritos" else "Agregar a favoritos")
                 .setOnMenuItemClickListener {
@@ -1418,7 +1417,6 @@ class MainActivity : Activity() {
                     renderLibraryPage(); true
                 }
             menu.show()
-        }
     }
 
     private fun readTrackArtist(uri: Uri): String {
