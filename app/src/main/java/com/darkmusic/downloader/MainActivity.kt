@@ -66,6 +66,9 @@ class MainActivity : Activity() {
     private lateinit var downloaderTab: TextView
     private lateinit var playerTab: TextView
     private lateinit var explorerTab: TextView
+    private lateinit var libraryTab: TextView
+    private lateinit var libraryPage: LinearLayout
+    private lateinit var libraryPageContent: LinearLayout
     private lateinit var explorerFolders: LinearLayout
     private lateinit var explorerStatus: TextView
     private val selectedFolderUris = mutableListOf<String>()
@@ -371,6 +374,28 @@ class MainActivity : Activity() {
         val explorerPageContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         explorerPageContainer.addView(explorerScroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
+        libraryPage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(18), dp(20), dp(18))
+            setBackgroundColor(Color.rgb(9, 11, 15))
+        }
+        val libraryScroll = ScrollView(this).apply { isFillViewport = true; addView(libraryPage) }
+        libraryPage.addView(TextView(this).apply {
+            text = "BIBLIOTECA"; textSize = 20f; letterSpacing = 0.12f
+            gravity = Gravity.CENTER; setTextColor(Color.rgb(183, 255, 60))
+        }, LinearLayout.LayoutParams(-1, dp(48)))
+        libraryPage.addView(TextView(this).apply {
+            text = "Tus playlists, carpetas y canciones en un solo lugar."
+            textSize = 13f; gravity = Gravity.CENTER; setTextColor(Color.LTGRAY)
+            setPadding(0, 0, 0, dp(12))
+        }, LinearLayout.LayoutParams(-1, -2))
+        libraryPageContent = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        libraryPage.addView(libraryPageContent, LinearLayout.LayoutParams(-1, -2))
+        val libraryPageContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(libraryScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
             setBackgroundColor(Color.rgb(12, 15, 20))
@@ -390,14 +415,22 @@ class MainActivity : Activity() {
             setTextColor(Color.LTGRAY)
             setOnClickListener { showTab(2) }
         }
+        libraryTab = TextView(this).apply {
+            text = "▤  BIBLIOTECA"; textSize = 11f; gravity = Gravity.CENTER
+            setTextColor(Color.LTGRAY)
+            setOnClickListener { showTab(3) }
+        }
         downloaderTab.setOnClickListener { showTab(0) }
         playerTab.setOnClickListener { showTab(1) }
+        explorerTab.setOnClickListener { showTab(2) }
         bottom.addView(downloaderTab, LinearLayout.LayoutParams(0, dp(58), 1f))
         bottom.addView(playerTab, LinearLayout.LayoutParams(0, dp(58), 1f))
         bottom.addView(explorerTab, LinearLayout.LayoutParams(0, dp(58), 1f))
+        bottom.addView(libraryTab, LinearLayout.LayoutParams(0, dp(58), 1f))
         pages.addView(downloaderPage, FrameLayout.LayoutParams(-1, -1))
         pages.addView(playerPage, FrameLayout.LayoutParams(-1, -1))
         pages.addView(explorerPageContainer, FrameLayout.LayoutParams(-1, -1))
+        pages.addView(libraryPageContainer, FrameLayout.LayoutParams(-1, -1))
         shell.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
         shell.addView(bottom, LinearLayout.LayoutParams(-1, dp(58)))
         setContentView(shell)
@@ -618,7 +651,7 @@ class MainActivity : Activity() {
     }
 
     private fun showTab(selected: Int) {
-        if (selected !in 0..2) return
+        if (selected !in 0..3) return
         currentTabIndex = selected
         val content = findViewById<View>(android.R.id.content) as? FrameLayout ?: return
         val shell = content.getChildAt(0) as? LinearLayout ?: return
@@ -630,6 +663,8 @@ class MainActivity : Activity() {
         downloaderTab.setTextColor(if (selected == 0) active else Color.LTGRAY)
         playerTab.setTextColor(if (selected == 1) active else Color.LTGRAY)
         explorerTab.setTextColor(if (selected == 2) active else Color.LTGRAY)
+        libraryTab.setTextColor(if (selected == 3) active else Color.LTGRAY)
+        if (selected == 3) renderLibraryPage()
     }
 
     private fun openFolderPicker() {
@@ -1138,6 +1173,79 @@ class MainActivity : Activity() {
         if (::explorerStatus.isInitialized) {
             explorerStatus.text = "${selectedFolderUris.size} carpeta(s) · ${count} audio(s) encontrados."
         }
+        if (::libraryPageContent.isInitialized) renderLibraryPage()
+    }
+
+    private fun renderLibraryPage() {
+        if (!::libraryPageContent.isInitialized) return
+        libraryPageContent.removeAllViews()
+        fun heading(label: String) {
+            libraryPageContent.addView(TextView(this).apply {
+                text = label; textSize = 15f; setTextColor(Color.rgb(183, 255, 60))
+                setPadding(0, dp(14), 0, dp(7))
+            })
+        }
+        fun songRow(uri: Uri, name: String) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), 0, dp(4), 0)
+            }
+            row.addView(TextView(this).apply {
+                text = "♫  $name"; textSize = 14f; setTextColor(Color.WHITE)
+                maxLines = 2; layoutParams = LinearLayout.LayoutParams(0, dp(48), 1f)
+            })
+            row.addView(Button(this).apply {
+                text = "▶"; contentDescription = "Reproducir $name"
+                setOnClickListener { playTrack(uri, name) }
+            })
+            libraryPageContent.addView(row)
+        }
+        val refresh = Button(this).apply {
+            text = "↻  ACTUALIZAR"; isAllCaps = false
+            setTextColor(Color.BLACK); setBackgroundColor(Color.rgb(183, 255, 60))
+            setOnClickListener { refreshLibrary() }
+        }
+        libraryPageContent.addView(refresh, LinearLayout.LayoutParams(-1, dp(48)))
+        heading("PLAYLISTS")
+        val favorites = libraryTracks.filter { favoriteUris.contains(it.first.toString()) }
+        val playlistRow = TextView(this).apply {
+            text = "♥  Favoritos  ·  ${favoriteUris.size} guardadas"
+            textSize = 14f; setTextColor(Color.WHITE); setPadding(dp(10), dp(8), dp(8), dp(8))
+        }
+        libraryPageContent.addView(playlistRow)
+        if (favorites.isNotEmpty()) favorites.forEach { songRow(it.first, it.second) }
+        else libraryPageContent.addView(TextView(this).apply {
+            text = if (favoriteUris.isEmpty()) "Aún no tienes canciones favoritas."
+                else "Para reproducir favoritos, agrega su carpeta desde Explorador."
+            setTextColor(Color.LTGRAY); setPadding(dp(12), dp(4), 0, dp(8))
+        })
+        heading("CARPETAS DE MÚSICA")
+        if (selectedFolderUris.isEmpty()) {
+            libraryPageContent.addView(TextView(this).apply {
+                text = "No hay carpetas agregadas. Entra en Explorador y pulsa + AGREGAR CARPETA."
+                setTextColor(Color.LTGRAY); setPadding(dp(10), dp(6), 0, dp(10))
+            })
+        } else {
+            selectedFolderUris.forEach { value ->
+                val tree = Uri.parse(value)
+                val label = runCatching {
+                    DocumentsContract.getTreeDocumentId(tree).substringAfterLast(':').substringAfterLast('/')
+                        .ifBlank { "Carpeta de música" }
+                }.getOrDefault("Carpeta de música")
+                val folderRow = TextView(this).apply {
+                    text = "▣  $label"; textSize = 14f; setTextColor(Color.WHITE)
+                    setPadding(dp(10), dp(10), 0, dp(10))
+                }
+                libraryPageContent.addView(folderRow)
+            }
+        }
+        heading("TODAS LAS CANCIONES  ·  ${libraryTracks.size}")
+        if (libraryTracks.isEmpty()) {
+            libraryPageContent.addView(TextView(this).apply {
+                text = "No se encontraron canciones. Agrega carpetas desde Explorador y actualiza."
+                setTextColor(Color.LTGRAY); setPadding(dp(10), dp(8), 0, dp(8))
+            })
+        } else libraryTracks.forEach { (uri, name) -> songRow(uri, name) }
     }
 
     private fun readTrackArtist(uri: Uri): String {
@@ -1566,7 +1674,7 @@ class MainActivity : Activity() {
                     kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.25f &&
                     swipeDownY < contentHeight
                 if (horizontalSwipe) {
-                    if (dx < 0) showTab((currentTabIndex + 1).coerceAtMost(2))
+                    if (dx < 0) showTab((currentTabIndex + 1).coerceAtMost(3))
                     else showTab((currentTabIndex - 1).coerceAtLeast(0))
                     return true
                 }
