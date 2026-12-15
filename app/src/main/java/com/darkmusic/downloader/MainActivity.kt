@@ -890,19 +890,33 @@ class MainActivity : Activity() {
                     canvas.drawCircle(cx, cy, glowRadius, paint)
                 }
                 3 -> {
-                    // Aurora: bandas diagonales luminosas que respiran con el ritmo.
-                    for (layer in 0..3) {
-                        val bandWidth = width * (0.22f + audioLevel * 0.10f)
-                        val offset = ((phase * (0.22f + layer * 0.035f) + layer * width * 0.34f) % (width + bandWidth)) - bandWidth
+                    // Aurora marcada: cintas diagonales amplias, brillantes y con pulso de audio.
+                    for (layer in 0..4) {
+                        val bandWidth = width * (0.38f + audioLevel * 0.18f)
+                        val travel = width + bandWidth * 2f
+                        val speed = 1.05f + layer * 0.16f + audioLevel * 0.75f
+                        val offset = ((phase * speed * width * 0.42f + layer * width * 0.29f) % travel) - bandWidth
+                        val glow = blend(baseColor, Color.WHITE, 0.48f + audioLevel * 0.34f)
+                        val bright = Color.argb(220, Color.red(glow), Color.green(glow), Color.blue(glow))
                         paint.shader = LinearGradient(
                             offset, height.toFloat(), offset + bandWidth, 0f,
-                            intArrayOf(Color.TRANSPARENT, blend(baseColor, Color.WHITE, 0.25f + audioLevel * 0.25f), Color.TRANSPARENT),
-                            null, Shader.TileMode.CLAMP
+                            intArrayOf(Color.TRANSPARENT, bright, bright, Color.TRANSPARENT),
+                            floatArrayOf(0f, 0.38f, 0.62f, 1f), Shader.TileMode.CLAMP
                         )
-                        paint.alpha = 28 + layer * 9 + (audioLevel * 35).toInt()
+                        paint.alpha = (105 + layer * 10 + audioLevel * 45).toInt().coerceIn(0, 190)
                         canvas.drawRect(0f, 0f, width, height, paint)
                         paint.shader = null
                     }
+                    // Halo inferior que sube y baja con los graves.
+                    val glowColor = blend(baseColor, Color.WHITE, 0.36f + audioLevel * 0.42f)
+                    paint.shader = LinearGradient(
+                        0f, height * 0.55f, 0f, height,
+                        intArrayOf(Color.TRANSPARENT, Color.argb(115, Color.red(glowColor), Color.green(glowColor), Color.blue(glowColor))),
+                        null, Shader.TileMode.CLAMP
+                    )
+                    paint.alpha = (75 + audioLevel * 55).toInt()
+                    canvas.drawRect(0f, height * 0.45f, width, height, paint)
+                    paint.shader = null
                 }
             }
             paint.alpha = 255
