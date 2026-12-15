@@ -647,7 +647,8 @@ class MainActivity : Activity() {
                     }
                 }
             }
-        })        android.app.AlertDialog.Builder(this).setView(panel).setPositiveButton("Listo", null).show()
+        })
+        android.app.AlertDialog.Builder(this).setView(panel).setPositiveButton("Listo", null).show()
     }
 
     private fun showTab(selected: Int) {
