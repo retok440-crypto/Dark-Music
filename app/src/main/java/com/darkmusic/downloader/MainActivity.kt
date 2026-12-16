@@ -416,7 +416,6 @@ class MainActivity : Activity() {
             setShadowLayer(dp(5).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
         }
         explorerHero.addView(heroCaption, FrameLayout.LayoutParams(-1, dp(42), Gravity.BOTTOM))
-        explorerPage.addView(explorerHero, LinearLayout.LayoutParams(-1, dp(238)))
 
         explorerPulseAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
             duration = 1700
@@ -505,6 +504,7 @@ class MainActivity : Activity() {
         explorerPage.addView(explorerCarouselScroll, LinearLayout.LayoutParams(-1, dp(292)))
         explorerCarouselScroll.setOnScrollChangeListener { _, _, _, _, _ -> updateExplorerCarouselFocus() }
         explorerPage.addView(explorerStatus, LinearLayout.LayoutParams(-1, -2))
+        explorerPage.addView(explorerHero, LinearLayout.LayoutParams(-1, dp(190)))
         explorerPage.addView(Space(this), LinearLayout.LayoutParams(1, 0, 1f))
         explorerPage.addView(refreshLibraryButton, LinearLayout.LayoutParams(-1, dp(58)))
         val explorerPageContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
