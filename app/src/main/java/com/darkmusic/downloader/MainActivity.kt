@@ -93,6 +93,8 @@ class MainActivity : Activity() {
     private var swipeDownY = 0f
     private var currentTrackUri: Uri? = null
     private val playbackQueue = mutableListOf<Pair<Uri, String>>()
+    private var folderPlaybackTracks: List<Pair<Uri, String>> = emptyList()
+    private var folderPlaybackIndex = -1
     private var shuffleEnabled = false
     private var repeatMode = 0 // 0 apagado, 1 lista, 2 canción
     private val favoriteUris = mutableSetOf<String>()
@@ -1364,6 +1366,16 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun playFolderTracks(folderValue: String) {
+        val tracks = libraryTracksForFolder(folderValue)
+        if (tracks.isEmpty()) { toast("Esta carpeta no tiene canciones."); return }
+        folderPlaybackTracks = tracks
+        folderPlaybackIndex = 0
+        playbackQueue.clear()
+        playTrack(tracks.first().first, tracks.first().second)
+        toast("Reproduciendo carpeta: ${tracks.size} canciones")
+    }
+
     private fun renderLibraryPage() {
         if (!::libraryPageContent.isInitialized) return
         libraryPageContent.removeAllViews()
@@ -1409,27 +1421,55 @@ class MainActivity : Activity() {
             libraryPageContent.addView(line, LinearLayout.LayoutParams(-1, dp(1)))
         }
         fun folderCard(value: String, favorites: Boolean = false): LinearLayout {
-            val name = if (favorites) "Favoritos · ${favoriteUris.size}" else folderDisplayName(Uri.parse(value))
             val tracks = libraryTracksForFolder(value)
+            val name = if (favorites) "Favoritos" else folderDisplayName(Uri.parse(value))
             val card = LinearLayout(this).apply {
                 orientation = LinearLayout.VERTICAL
-                setPadding(dp(5), dp(5), dp(5), dp(5))
-                setBackground(GradientDrawable().apply {
-                    setColor(Color.rgb(12, 12, 12)); setStroke(dp(1), Color.rgb(48, 48, 48)); cornerRadius = dp(10).toFloat()
-                })
+                setPadding(dp(5), dp(5), dp(5), dp(7))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(13, 13, 17))
+                    setStroke(dp(1), Color.rgb(48, 43, 58))
+                    cornerRadius = dp(18).toFloat()
+                }
+                clipToOutline = true
                 setOnClickListener { libraryOpenFolder = value; librarySearchText = ""; renderLibraryPage() }
+            }
+            val artworkFrame = FrameLayout(this).apply {
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(30, 25, 38)); cornerRadius = dp(14).toFloat()
+                }
+                clipToOutline = true
             }
             val cover = ImageView(this).apply {
                 scaleType = ImageView.ScaleType.CENTER_CROP
-                setBackgroundColor(Color.rgb(30, 30, 30))
+                setBackgroundColor(Color.rgb(30, 25, 38))
                 if (favorites) {
                     setImageResource(R.drawable.ic_favorite_filled)
                     imageTintList = android.content.res.ColorStateList.valueOf(Color.rgb(183, 255, 60))
-                    setPadding(dp(34), dp(34), dp(34), dp(34))
+                    setPadding(dp(42), dp(42), dp(42), dp(42))
                     scaleType = ImageView.ScaleType.CENTER_INSIDE
                 } else setImageResource(android.R.drawable.ic_menu_gallery)
             }
-            card.addView(cover, LinearLayout.LayoutParams(-1, dp(112)))
+            artworkFrame.addView(cover, FrameLayout.LayoutParams(-1, -1))
+            val playButton = ImageView(this).apply {
+                setImageResource(android.R.drawable.ic_media_play)
+                imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                setPadding(dp(13), dp(13), dp(11), dp(13))
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.rgb(116, 58, 145))
+                    setStroke(dp(1), Color.argb(65, 255, 255, 255))
+                }
+                contentDescription = "Reproducir carpeta $name"
+                isEnabled = tracks.isNotEmpty()
+                alpha = if (tracks.isEmpty()) 0.45f else 1f
+                setOnClickListener { playFolderTracks(value) }
+            }
+            artworkFrame.addView(playButton, FrameLayout.LayoutParams(dp(46), dp(46), Gravity.BOTTOM or Gravity.END).apply {
+                setMargins(0, 0, dp(12), dp(12))
+            })
+            card.addView(artworkFrame, LinearLayout.LayoutParams(-1, dp(170)))
             if (!favorites) {
                 tracks.firstOrNull()?.first?.let { uri ->
                     cover.tag = uri.toString()
@@ -1438,8 +1478,14 @@ class MainActivity : Activity() {
                     }
                 }
             }
-            card.addView(text(name, 15f).apply {
-                setPadding(dp(5), dp(7), dp(5), dp(5)); maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+            card.addView(text(name, 16f).apply {
+                setPadding(dp(9), dp(10), dp(7), dp(1))
+                maxLines = 1
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTypeface(null, android.graphics.Typeface.BOLD)
+            })
+            card.addView(text("${tracks.size} canciones", 12f, Color.LTGRAY).apply {
+                setPadding(dp(9), dp(2), dp(7), dp(5))
             })
             return card
         }
@@ -1616,7 +1662,7 @@ class MainActivity : Activity() {
                     seekBar.progress = 0
                     if (repeatMode == 2) {
                         seekTo(0); start(); updateSeekBar()
-                    } else if (playbackQueue.isNotEmpty() || repeatMode == 1 || shuffleEnabled) {
+                    } else if (folderPlaybackTracks.isNotEmpty() || playbackQueue.isNotEmpty() || repeatMode == 1 || shuffleEnabled) {
                         playAdjacentTrack(1)
                     } else {
                         playPauseButton.setImageResource(R.drawable.ic_play); playPauseButton.contentDescription = "Reproducir"
@@ -1943,6 +1989,28 @@ class MainActivity : Activity() {
     }
 
     private fun playAdjacentTrack(direction: Int) {
+        if (folderPlaybackTracks.isNotEmpty()) {
+            val size = folderPlaybackTracks.size
+            val next = if (shuffleEnabled && size > 1) {
+                folderPlaybackTracks.indices.filter { it != folderPlaybackIndex }.random()
+            } else {
+                val candidate = folderPlaybackIndex + direction
+                if (candidate !in folderPlaybackTracks.indices) {
+                    if (repeatMode == 1) (candidate + size) % size
+                    else {
+                        if (direction > 0) {
+                            folderPlaybackTracks = emptyList()
+                            folderPlaybackIndex = -1
+                            playPauseButton.setImageResource(R.drawable.ic_play)
+                            return
+                        } else 0
+                    }
+                } else candidate
+            }
+            folderPlaybackIndex = next
+            playTrack(folderPlaybackTracks[next].first, folderPlaybackTracks[next].second)
+            return
+        }
         val tracks = libraryTracks.toList()
         if (tracks.isEmpty()) return
         if (direction > 0 && playbackQueue.isNotEmpty()) {
