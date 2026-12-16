@@ -475,7 +475,7 @@ class MainActivity : Activity() {
             setPadding(dp(12), 0, dp(12), 0)
             setOnClickListener {
                 animatePlayerButton(this)
-                explorerSpeedReset?.let { explorerHero.removeCallbacks(it) }
+                explorerSpeedReset = null
                 explorerPulseAnimator?.duration = 320L
                 val restoreSpeed = Runnable { explorerPulseAnimator?.duration = 1700L }
                 explorerSpeedReset = restoreSpeed
