@@ -1372,7 +1372,7 @@ class MainActivity : Activity() {
         folderPlaybackTracks = tracks
         folderPlaybackIndex = 0
         playbackQueue.clear()
-        playTrack(tracks.first().first, tracks.first().second)
+        playTrack(tracks.first().first, tracks.first().second, keepFolderQueue = true)
         toast("Reproduciendo carpeta: ${tracks.size} canciones")
     }
 
@@ -1635,7 +1635,8 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun playTrack(uri: Uri, name: String) {
+    private fun playTrack(uri: Uri, name: String, keepFolderQueue: Boolean = false) {
+        if (!keepFolderQueue) { folderPlaybackTracks = emptyList(); folderPlaybackIndex = -1 }
         try {
             mediaPlayer?.release()
             mediaPlayer = MediaPlayer().apply {
@@ -2008,7 +2009,7 @@ class MainActivity : Activity() {
                 } else candidate
             }
             folderPlaybackIndex = next
-            playTrack(folderPlaybackTracks[next].first, folderPlaybackTracks[next].second)
+            playTrack(folderPlaybackTracks[next].first, folderPlaybackTracks[next].second, keepFolderQueue = true)
             return
         }
         val tracks = libraryTracks.toList()
