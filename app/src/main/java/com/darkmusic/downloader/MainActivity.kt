@@ -2006,7 +2006,6 @@ class MainActivity : Activity() {
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(notificationId)
         titleScrollAnimator?.cancel()
         releaseAudioVisualizer()
-        explorerSpeedReset?.let { explorerHero.removeCallbacks(it) }
         explorerSpeedReset = null
         explorerPulseAnimator?.cancel()
         explorerPulseAnimator = null
