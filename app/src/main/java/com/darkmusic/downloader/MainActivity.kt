@@ -1491,9 +1491,13 @@ class MainActivity : Activity() {
         }
         val opened = libraryOpenFolder
         if (opened == null) {
-            val cards = mutableListOf<LinearLayout>()
-            cards.add(folderCard("darkmusic://favorites", favorites = true))
-            selectedFolderUris.forEach { value -> cards.add(folderCard(value)) }
+            // Tres vueltas de las mismas carpetas permiten un carrusel circular real.
+            // La vuelta central es la zona de trabajo; al acercarse a los extremos
+            // se reposiciona una vuelta sin animación y el usuario no percibe el salto.
+            val folders = mutableListOf<Pair<String, Boolean>>()
+            folders.add("darkmusic://favorites" to true)
+            selectedFolderUris.forEach { value -> folders.add(value to false) }
+            val cycleCount = folders.size
             val carouselTrack = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
@@ -1504,13 +1508,18 @@ class MainActivity : Activity() {
                 clipToPadding = false
                 clipChildren = false
                 overScrollMode = View.OVER_SCROLL_NEVER
+                isFillViewport = false
                 addView(carouselTrack, android.view.ViewGroup.LayoutParams(-2, -2))
             }
-            cards.forEach { card ->
-                carouselTrack.addView(card, LinearLayout.LayoutParams(dp(250), dp(244)).apply {
-                    setMargins(dp(9), dp(5), dp(9), dp(8))
-                })
+            repeat(3) {
+                folders.forEach { (value, isFavorites) ->
+                    carouselTrack.addView(folderCard(value, favorites = isFavorites),
+                        LinearLayout.LayoutParams(dp(250), dp(244)).apply {
+                            setMargins(dp(9), dp(5), dp(9), dp(8))
+                        })
+                }
             }
+            var cycleWidth = 0
             fun updateLibraryCarouselFocus() {
                 if (carousel.width == 0) return
                 val center = carousel.scrollX + carousel.width / 2
@@ -1519,12 +1528,12 @@ class MainActivity : Activity() {
                     val distance = kotlin.math.abs((item.left + item.width / 2) - center).toFloat()
                     val factor = 1f - (distance / (carousel.width * 0.92f)).coerceIn(0f, 1f)
                     val scale = 0.86f + 0.14f * factor
-                    item.animate().scaleX(scale).scaleY(scale).alpha(0.58f + 0.42f * factor)
-                        .translationZ(dp(10).toFloat() * factor).setDuration(130L).start()
+                    item.animate().scaleX(scale).scaleY(scale).alpha(0.48f + 0.52f * factor)
+                        .translationZ(dp(12).toFloat() * factor).setDuration(180L).start()
                 }
             }
             fun snapLibraryCarousel() {
-                if (carouselTrack.childCount == 0) return
+                if (carouselTrack.childCount == 0 || carousel.width == 0) return
                 val center = carousel.scrollX + carousel.width / 2
                 var closest: View? = null
                 var distance = Int.MAX_VALUE
@@ -1534,21 +1543,45 @@ class MainActivity : Activity() {
                     if (d < distance) { distance = d; closest = item }
                 }
                 closest?.let { item ->
-                    carousel.smoothScrollTo((item.left + item.width / 2 - carousel.width / 2).coerceAtLeast(0), 0)
+                    val target = (item.left + item.width / 2 - carousel.width / 2).coerceAtLeast(0)
+                    if (kotlin.math.abs(target - carousel.scrollX) > dp(3)) {
+                        carousel.smoothScrollTo(target, 0)
+                    } else {
+                        // Mantener siempre el scroll dentro de la vuelta central.
+                        if (cycleWidth > 0 && carousel.scrollX < cycleWidth / 2) {
+                            carousel.scrollTo(carousel.scrollX + cycleWidth, 0)
+                        } else if (cycleWidth > 0 && carousel.scrollX > cycleWidth * 3 / 2) {
+                            carousel.scrollTo(carousel.scrollX - cycleWidth, 0)
+                        }
+                        updateLibraryCarouselFocus()
+                    }
                 }
             }
-            // Espera a que termine el desplazamiento y la inercia antes de centrar.
             val settleCarousel = Runnable { snapLibraryCarousel() }
             carousel.setOnScrollChangeListener { _, _, _, _, _ ->
                 updateLibraryCarouselFocus()
                 carousel.removeCallbacks(settleCarousel)
-                carousel.postDelayed(settleCarousel, 260L)
+                carousel.postDelayed(settleCarousel, 190L)
+            }
+            // El evento de soltar el dedo acelera el asentado; la inercia sigue activa.
+            carousel.setOnTouchListener { _, event ->
+                if (event.action == android.view.MotionEvent.ACTION_UP ||
+                    event.action == android.view.MotionEvent.ACTION_CANCEL) {
+                    carousel.removeCallbacks(settleCarousel)
+                    carousel.postDelayed(settleCarousel, 220L)
+                }
+                false
             }
             libraryPageContent.addView(carousel, LinearLayout.LayoutParams(-1, dp(292)))
             carousel.post {
-                if (carousel.scrollX == 0 && carouselTrack.childCount > 0) {
-                    val first = carouselTrack.getChildAt(0)
-                    carousel.scrollTo((first.left + first.width / 2 - carousel.width / 2).coerceAtLeast(0), 0)
+                if (cycleCount > 0 && carouselTrack.childCount >= cycleCount * 3) {
+                    cycleWidth = carouselTrack.getChildAt(cycleCount).left -
+                        carouselTrack.getChildAt(0).left
+                    // Arrancar en Favoritos, pero en la vuelta central para poder
+                    // deslizar hacia atrás y hacia delante indefinidamente.
+                    val firstMiddle = carouselTrack.getChildAt(cycleCount)
+                    carousel.scrollTo((firstMiddle.left + firstMiddle.width / 2 -
+                        carousel.width / 2).coerceAtLeast(0), 0)
                 }
                 updateLibraryCarouselFocus()
             }
