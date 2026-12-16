@@ -1779,7 +1779,9 @@ class MainActivity : Activity() {
         get() = settingsPrefs.getInt("interface_accent", Color.rgb(235, 45, 105))
 
     private fun showInterfaceColorPicker() {
-        val initialHsv = FloatArray(3)\n        Color.colorToHSV(accentColor, initialHsv)\n        var hue = initialHsv[0]
+        val initialHsv = FloatArray(3)
+        Color.colorToHSV(accentColor, initialHsv)
+        var hue = initialHsv[0]
         val preview = View(this).apply {
             background = GradientDrawable().apply {
                 setColor(Color.HSVToColor(floatArrayOf(hue, 0.82f, 0.95f)))
@@ -1845,7 +1847,8 @@ class MainActivity : Activity() {
         menu.menu.add("Ecualizador").setOnMenuItemClickListener { showEqualizerPanel(); true }
         menu.menu.add("Temporizador para dormir").setOnMenuItemClickListener { showSleepTimerDialog(); true }
         menu.menu.add("Escanear biblioteca").setOnMenuItemClickListener { refreshLibrary(); toast("Biblioteca actualizada."); true }
-        menu.menu.add("Ajustes").setOnMenuItemClickListener { showPlayerSettings(); true }\n        menu.menu.add("Color de interfaz").setOnMenuItemClickListener { showInterfaceColorPicker(); true }
+        menu.menu.add("Ajustes").setOnMenuItemClickListener { showPlayerSettings(); true }
+        menu.menu.add("Color de interfaz").setOnMenuItemClickListener { showInterfaceColorPicker(); true }
         menu.menu.add("Ayuda e información").setOnMenuItemClickListener {
             android.app.AlertDialog.Builder(this)
                 .setTitle("DARK MUSIC")
