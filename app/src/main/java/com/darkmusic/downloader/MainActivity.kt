@@ -78,6 +78,7 @@ class MainActivity : Activity() {
     private val folderPickerRequest = 4312
     private var playerReady = false
     private val previewHandler = Handler(Looper.getMainLooper())
+    private var suppressNextUrlPreview = false
     @Volatile private var previewRequest = 0
     private var previewTask: Runnable? = null
     private var mediaPlayer: MediaPlayer? = null
@@ -572,7 +573,7 @@ class MainActivity : Activity() {
         urlInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                schedulePreview(s?.toString()?.trim().orEmpty())
+                if (!suppressNextUrlPreview) schedulePreview(s?.toString()?.trim().orEmpty())
             }
             override fun afterTextChanged(s: Editable?) {}
         })
@@ -600,7 +601,9 @@ class MainActivity : Activity() {
         }
         runOnUiThread {
             showTab(0)
+            suppressNextUrlPreview = true
             urlInput.setText(sharedUrl)
+            suppressNextUrlPreview = false
             urlInput.setSelection(urlInput.text.length)
             status.text = "Enlace recibido. Pulsa ESCANEAR para revisar el vídeo."
             rootContainer.post { urlInput.requestFocus() }
