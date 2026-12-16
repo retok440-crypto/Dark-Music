@@ -105,6 +105,7 @@ class MainActivity : Activity() {
     private var visualizer: Visualizer? = null
     private var waveBackground: WaveBackgroundDrawable? = null
     private var explorerPulseAnimator: ValueAnimator? = null
+    private var explorerSpeedReset: Runnable? = null
     private var pendingVisualizerPermission = false
     private var mediaSession: MediaSession? = null
     private var volumeLevel = 1.0f
@@ -374,15 +375,32 @@ class MainActivity : Activity() {
             }
         }
         explorerHero.addView(innerRing, FrameLayout.LayoutParams(dp(112), dp(112), Gravity.CENTER))
-        val musicNote = TextView(this).apply {
-            text = "♫"
-            textSize = 76f
-            gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
-            setShadowLayer(dp(14).toFloat(), 0f, 0f, Color.argb(120, 255, 255, 255))
-            contentDescription = "Animación musical del explorador"
+        val musicMark = object : View(this) {
+            private val barPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                strokeCap = android.graphics.Paint.Cap.ROUND
+                strokeWidth = dp(5).toFloat()
+                setShadowLayer(dp(8).toFloat(), 0f, 0f, Color.argb(150, 255, 75, 125))
+            }
+            private var pulse = 0.5f
+            fun setPulse(value: Float) { pulse = value; invalidate() }
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                super.onDraw(canvas)
+                val centerX = width / 2f
+                val centerY = height / 2f
+                val unit = dp(34).toFloat()
+                val heights = floatArrayOf(0.34f, 0.62f, 0.92f, 0.72f, 0.42f)
+                val offsets = floatArrayOf(-2f, 1f, 0f, -1f, 2f)
+                for (i in heights.indices) {
+                    val x = centerX + (i - 2) * dp(13).toFloat()
+                    val h = unit * (heights[i] + offsets[i] * pulse * 0.035f)
+                    canvas.drawLine(x, centerY - h / 2f, x, centerY + h / 2f, barPaint)
+                }
+            }
+        }.apply {
+            contentDescription = "Símbolo de ondas de DARK MUSIC"
         }
-        explorerHero.addView(musicNote, FrameLayout.LayoutParams(dp(120), dp(120), Gravity.CENTER))
+        explorerHero.addView(musicMark, FrameLayout.LayoutParams(dp(120), dp(120), Gravity.CENTER))
         val heroCaption = TextView(this).apply {
             text = "Busca canciones en las carpetas de tu teléfono"
             textSize = 14f
@@ -409,19 +427,13 @@ class MainActivity : Activity() {
                 innerRing.scaleX = 0.94f + 0.12f * (1f - t)
                 innerRing.scaleY = 0.94f + 0.12f * (1f - t)
                 heroGlow.alpha = 0.55f + 0.40f * t
-                musicNote.scaleX = 0.96f + 0.08f * t
-                musicNote.scaleY = 0.96f + 0.08f * t
+                musicMark.scaleX = 0.96f + 0.08f * t
+                musicMark.scaleY = 0.96f + 0.08f * t
+                musicMark.setPulse(t)
             }
             start()
         }
 
-        val explorerSectionLabel = TextView(this).apply {
-            text = "TUS CARPETAS"
-            textSize = 12f
-            letterSpacing = 0.16f
-            setTextColor(Color.rgb(255, 75, 125))
-            setPadding(dp(4), dp(18), dp(4), dp(8))
-        }
         val addFolderButton = TextView(this).apply {
             text = "＋    AGREGAR CARPETA"
             textSize = 15f
@@ -449,7 +461,7 @@ class MainActivity : Activity() {
             setPadding(dp(4), dp(12), dp(4), dp(12))
         }
         val refreshLibraryButton = TextView(this).apply {
-            text = "⟳    ESCANEAR BIBLIOTECA"
+            text = "⟳    ESCANEAR"
             textSize = 15f
             gravity = Gravity.CENTER
             setTextColor(Color.rgb(255, 75, 125))
@@ -463,10 +475,14 @@ class MainActivity : Activity() {
             setPadding(dp(12), 0, dp(12), 0)
             setOnClickListener {
                 animatePlayerButton(this)
+                explorerSpeedReset?.let { explorerHero.removeCallbacks(it) }
+                explorerPulseAnimator?.duration = 320L
+                val restoreSpeed = Runnable { explorerPulseAnimator?.duration = 1700L }
+                explorerSpeedReset = restoreSpeed
+                explorerHero.postDelayed(restoreSpeed, 3000L)
                 refreshLibrary()
             }
         }
-        explorerPage.addView(explorerSectionLabel, LinearLayout.LayoutParams(-1, dp(34)))
         explorerPage.addView(addFolderButton, LinearLayout.LayoutParams(-1, dp(54)))
         explorerPage.addView(explorerFolders, LinearLayout.LayoutParams(-1, -2))
         explorerPage.addView(explorerStatus, LinearLayout.LayoutParams(-1, -2))
@@ -1990,6 +2006,8 @@ class MainActivity : Activity() {
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(notificationId)
         titleScrollAnimator?.cancel()
         releaseAudioVisualizer()
+        explorerSpeedReset?.let { explorerHero.removeCallbacks(it) }
+        explorerSpeedReset = null
         explorerPulseAnimator?.cancel()
         explorerPulseAnimator = null
         waveBackground?.stop()
