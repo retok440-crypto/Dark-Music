@@ -483,7 +483,8 @@ class MainActivity : Activity() {
                 refreshLibrary()
             }
         }
-        explorerPage.addView(addFolderButton, LinearLayout.LayoutParams(-1, dp(54)))
+        val addFolderParams = LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(16) }
+        explorerPage.addView(addFolderButton, addFolderParams)
         explorerPage.addView(explorerFolders, LinearLayout.LayoutParams(-1, -2))
         explorerPage.addView(explorerStatus, LinearLayout.LayoutParams(-1, -2))
         explorerPage.addView(Space(this), LinearLayout.LayoutParams(1, 0, 1f))
