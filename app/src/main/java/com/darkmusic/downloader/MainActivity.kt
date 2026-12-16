@@ -1779,7 +1779,7 @@ class MainActivity : Activity() {
         get() = settingsPrefs.getInt("interface_accent", Color.rgb(235, 45, 105))
 
     private fun showInterfaceColorPicker() {
-        var hue = Color.colorToHSV(accentColor, FloatArray(3)).let { hsv -> hsv[0] }
+        val initialHsv = FloatArray(3)\n        Color.colorToHSV(accentColor, initialHsv)\n        var hue = initialHsv[0]
         val preview = View(this).apply {
             background = GradientDrawable().apply {
                 setColor(Color.HSVToColor(floatArrayOf(hue, 0.82f, 0.95f)))
