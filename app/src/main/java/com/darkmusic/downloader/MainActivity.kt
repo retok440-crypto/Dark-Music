@@ -104,6 +104,7 @@ class MainActivity : Activity() {
     private var equalizer: Equalizer? = null
     private var visualizer: Visualizer? = null
     private var waveBackground: WaveBackgroundDrawable? = null
+    private var explorerPulseAnimator: ValueAnimator? = null
     private var pendingVisualizerPermission = false
     private var mediaSession: MediaSession? = null
     private var volumeLevel = 1.0f
@@ -334,33 +335,143 @@ class MainActivity : Activity() {
 
         val explorerPage = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(22), dp(10), dp(22), dp(18))
-            setBackgroundColor(Color.rgb(9, 11, 15))
+            setPadding(dp(18), dp(12), dp(18), dp(18))
+            setBackgroundColor(Color.rgb(5, 6, 9))
         }
         val explorerScroll = ScrollView(this).apply {
             isFillViewport = true
             addView(explorerPage)
         }
-        val addFolderButton = Button(this).apply {
-            text = "+ AGREGAR CARPETA"; isAllCaps = false
-            setTextColor(Color.BLACK); setBackgroundColor(Color.rgb(183, 255, 60))
-            setOnClickListener { openFolderPicker() }
+
+        // Portada animada del Explorador: ondas concéntricas y nota musical.
+        val explorerHero = FrameLayout(this).apply {
+            background = GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,
+                intArrayOf(Color.rgb(91, 69, 91), Color.rgb(35, 42, 58), Color.rgb(12, 15, 23))
+            ).apply { cornerRadius = dp(18).toFloat() }
+            clipToOutline = true
         }
-        explorerFolders = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val heroGlow = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.argb(45, 255, 255, 255))
+            }
+        }
+        explorerHero.addView(heroGlow, FrameLayout.LayoutParams(dp(190), dp(190), Gravity.CENTER))
+        val outerRing = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(2), Color.argb(115, 255, 255, 255))
+            }
+        }
+        explorerHero.addView(outerRing, FrameLayout.LayoutParams(dp(154), dp(154), Gravity.CENTER))
+        val innerRing = View(this).apply {
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(Color.TRANSPARENT)
+                setStroke(dp(1), Color.argb(90, 255, 255, 255))
+            }
+        }
+        explorerHero.addView(innerRing, FrameLayout.LayoutParams(dp(112), dp(112), Gravity.CENTER))
+        val musicNote = TextView(this).apply {
+            text = "♫"
+            textSize = 76f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            setShadowLayer(dp(14).toFloat(), 0f, 0f, Color.argb(120, 255, 255, 255))
+            contentDescription = "Animación musical del explorador"
+        }
+        explorerHero.addView(musicNote, FrameLayout.LayoutParams(dp(120), dp(120), Gravity.CENTER))
+        val heroCaption = TextView(this).apply {
+            text = "Busca canciones en las carpetas de tu teléfono"
+            textSize = 14f
+            gravity = Gravity.CENTER
+            isSingleLine = true
+            ellipsize = android.text.TextUtils.TruncateAt.MARQUEE
+            marqueeRepeatLimit = -1
+            isSelected = true
+            setTextColor(Color.WHITE)
+            setShadowLayer(dp(5).toFloat(), 0f, dp(1).toFloat(), Color.BLACK)
+        }
+        explorerHero.addView(heroCaption, FrameLayout.LayoutParams(-1, dp(42), Gravity.BOTTOM))
+        explorerPage.addView(explorerHero, LinearLayout.LayoutParams(-1, dp(238)))
+
+        explorerPulseAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1700
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.REVERSE
+            addUpdateListener { animation ->
+                val t = animation.animatedValue as Float
+                outerRing.scaleX = 0.92f + 0.20f * t
+                outerRing.scaleY = 0.92f + 0.20f * t
+                outerRing.alpha = 0.55f + 0.40f * (1f - t)
+                innerRing.scaleX = 0.94f + 0.12f * (1f - t)
+                innerRing.scaleY = 0.94f + 0.12f * (1f - t)
+                heroGlow.alpha = 0.55f + 0.40f * t
+                musicNote.scaleX = 0.96f + 0.08f * t
+                musicNote.scaleY = 0.96f + 0.08f * t
+            }
+            start()
+        }
+
+        val explorerSectionLabel = TextView(this).apply {
+            text = "TUS CARPETAS"
+            textSize = 12f
+            letterSpacing = 0.16f
+            setTextColor(Color.rgb(255, 75, 125))
+            setPadding(dp(4), dp(18), dp(4), dp(8))
+        }
+        val addFolderButton = TextView(this).apply {
+            text = "＋    AGREGAR CARPETA"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(22, 25, 33))
+                cornerRadius = dp(15).toFloat()
+                setStroke(dp(1), Color.rgb(255, 65, 119))
+            }
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(12), 0, dp(12), 0)
+            setOnClickListener { openFolderPicker(); animatePlayerButton(this) }
+        }
+        explorerFolders = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, dp(5), 0, dp(5))
+        }
         explorerStatus = TextView(this).apply {
             text = "Aún no has seleccionado carpetas."
-            textSize = 13f; setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
-            setPadding(0, dp(16), 0, dp(16))
+            textSize = 12f
+            setTextColor(Color.LTGRAY)
+            gravity = Gravity.CENTER
+            setPadding(dp(4), dp(12), dp(4), dp(12))
         }
-        val refreshLibraryButton = Button(this).apply {
-            text = "ACTUALIZAR BIBLIOTECA"; isAllCaps = false
-            setTextColor(Color.BLACK); setBackgroundColor(Color.rgb(183, 255, 60))
-            setOnClickListener { refreshLibrary() }
+        val refreshLibraryButton = TextView(this).apply {
+            text = "⟳    ESCANEAR BIBLIOTECA"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(Color.rgb(255, 75, 125))
+            background = GradientDrawable().apply {
+                setColor(Color.TRANSPARENT)
+                cornerRadius = dp(15).toFloat()
+                setStroke(dp(1), Color.rgb(65, 68, 78))
+            }
+            isClickable = true
+            isFocusable = true
+            setPadding(dp(12), 0, dp(12), 0)
+            setOnClickListener {
+                animatePlayerButton(this)
+                refreshLibrary()
+            }
         }
-        explorerPage.addView(addFolderButton, LinearLayout.LayoutParams(-1, dp(52)))
+        explorerPage.addView(explorerSectionLabel, LinearLayout.LayoutParams(-1, dp(34)))
+        explorerPage.addView(addFolderButton, LinearLayout.LayoutParams(-1, dp(54)))
         explorerPage.addView(explorerFolders, LinearLayout.LayoutParams(-1, -2))
         explorerPage.addView(explorerStatus, LinearLayout.LayoutParams(-1, -2))
-        explorerPage.addView(refreshLibraryButton, LinearLayout.LayoutParams(-1, dp(54)))
+        explorerPage.addView(Space(this), LinearLayout.LayoutParams(1, 0, 1f))
+        explorerPage.addView(refreshLibraryButton, LinearLayout.LayoutParams(-1, dp(58)))
         val explorerPageContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         explorerPageContainer.addView(explorerScroll, LinearLayout.LayoutParams(-1, 0, 1f))
 
@@ -701,23 +812,51 @@ class MainActivity : Activity() {
             selectedFolderUris.toList().forEach { value ->
                 val uri = Uri.parse(value)
                 val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-                    setPadding(0, dp(8), 0, dp(8))
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), dp(7), dp(8), dp(7))
+                    background = GradientDrawable().apply {
+                        setColor(Color.rgb(17, 20, 27))
+                        cornerRadius = dp(13).toFloat()
+                        setStroke(dp(1), Color.rgb(38, 42, 52))
+                    }
                 }
+                val folderInfo = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                }
+                folderInfo.addView(TextView(this).apply {
+                    text = "♫"
+                    textSize = 22f
+                    setTextColor(Color.rgb(255, 75, 125))
+                    gravity = Gravity.CENTER
+                }, LinearLayout.LayoutParams(dp(36), dp(42)))
+                folderInfo.addView(TextView(this).apply {
+                    text = folderDisplayName(uri)
+                    textSize = 14f
+                    setTextColor(Color.WHITE)
+                    maxLines = 2
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    gravity = Gravity.CENTER_VERTICAL
+                }, LinearLayout.LayoutParams(0, dp(44), 1f))
+                row.addView(folderInfo, LinearLayout.LayoutParams(0, dp(48), 1f))
                 row.addView(TextView(this).apply {
-                    text = "▣  ${folderDisplayName(uri)}"
-                    textSize = 14f; setTextColor(Color.WHITE)
-                }, LinearLayout.LayoutParams(0, dp(48), 1f))
-                row.addView(Button(this).apply {
-                    text = "Quitar"; isAllCaps = false
+                    text = "×"
+                    textSize = 25f
+                    gravity = Gravity.CENTER
+                    setTextColor(Color.rgb(255, 90, 130))
+                    contentDescription = "Quitar carpeta"
+                    isClickable = true
                     setOnClickListener {
                         selectedFolderUris.remove(value)
                         saveSelectedFolders()
                         renderSelectedFolders()
                         refreshLibrary()
                     }
-                })
+                }, LinearLayout.LayoutParams(dp(42), dp(44)))
                 explorerFolders.addView(row)
+                val spacer = Space(this)
+                explorerFolders.addView(spacer, LinearLayout.LayoutParams(1, dp(8)))
             }
         }
         explorerStatus.text = "${selectedFolderUris.size} carpeta(s) seleccionada(s)."
@@ -1851,6 +1990,8 @@ class MainActivity : Activity() {
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(notificationId)
         titleScrollAnimator?.cancel()
         releaseAudioVisualizer()
+        explorerPulseAnimator?.cancel()
+        explorerPulseAnimator = null
         waveBackground?.stop()
         waveBackground = null
         mediaPlayer?.release()
