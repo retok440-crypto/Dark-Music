@@ -18,9 +18,26 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
-      - name: Build debug APK
-        run: gradle assembleDebug --stacktrace
+      - name: Restore permanent signing key
+        env:
+          DM_KEYSTORE_BASE64: ${{ secrets.DM_KEYSTORE_BASE64 }}
+          DM_KEYSTORE_PASSWORD: ${{ secrets.DM_KEYSTORE_PASSWORD }}
+          DM_KEY_ALIAS: ${{ secrets.DM_KEY_ALIAS }}
+          DM_KEY_PASSWORD: ${{ secrets.DM_KEY_PASSWORD }}
+        run: |
+          test -n "$DM_KEYSTORE_BASE64" || (echo "Missing DM_KEYSTORE_BASE64 repository secret" && exit 1)
+          test -n "$DM_KEYSTORE_PASSWORD" || (echo "Missing DM_KEYSTORE_PASSWORD repository secret" && exit 1)
+          test -n "$DM_KEY_ALIAS" || (echo "Missing DM_KEY_ALIAS repository secret" && exit 1)
+          test -n "$DM_KEY_PASSWORD" || (echo "Missing DM_KEY_PASSWORD repository secret" && exit 1)
+          echo "$DM_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/darkmusic-release.jks"
+          echo "DM_KEYSTORE_PATH=$RUNNER_TEMP/darkmusic-release.jks" >> "$GITHUB_ENV"
+      - name: Build signed release APK
+        env:
+          DM_KEYSTORE_PASSWORD: ${{ secrets.DM_KEYSTORE_PASSWORD }}
+          DM_KEY_ALIAS: ${{ secrets.DM_KEY_ALIAS }}
+          DM_KEY_PASSWORD: ${{ secrets.DM_KEY_PASSWORD }}
+        run: gradle assembleRelease --stacktrace
       - uses: actions/upload-artifact@v4
         with:
           name: DARK-MUSIC-APK-ARM64
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/release/app-release.apk
