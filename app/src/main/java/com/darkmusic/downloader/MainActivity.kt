@@ -1498,11 +1498,11 @@ class MainActivity : Activity() {
             cards.chunked(2).forEach { pair ->
                 val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
                 pair.forEach { card ->
-                    row.addView(card, LinearLayout.LayoutParams(0, dp(158), 1f).apply {
+                    row.addView(card, LinearLayout.LayoutParams(0, dp(244), 1f).apply {
                         setMargins(dp(5), dp(5), dp(5), dp(8))
                     })
                 }
-                if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, dp(158), 1f))
+                if (pair.size == 1) row.addView(View(this), LinearLayout.LayoutParams(0, dp(244), 1f))
                 grid.addView(row)
             }
             libraryPageContent.addView(grid)
@@ -1575,7 +1575,7 @@ class MainActivity : Activity() {
                 }
             }
             row.addView(actionForLibraryTrack(uri, name))
-            row.setOnClickListener { playTrack(uri, name) }
+            row.setOnClickListener { folderPlaybackTracks = emptyList(); folderPlaybackIndex = -1; playTrack(uri, name) }
             rows.addView(row)
         }
         if (tracks.isEmpty()) rows.addView(TextView(this).apply {
@@ -1586,7 +1586,7 @@ class MainActivity : Activity() {
 
     private fun actionForLibraryTrack(uri: Uri, name: String): ImageView = actionIcon(R.drawable.ic_more, "Opciones de $name") { anchor ->
             val menu = PopupMenu(this@MainActivity, anchor)
-            menu.menu.add("Reproducir").setOnMenuItemClickListener { playTrack(uri, name); true }
+            menu.menu.add("Reproducir").setOnMenuItemClickListener { folderPlaybackTracks = emptyList(); folderPlaybackIndex = -1; playTrack(uri, name); true }
             menu.menu.add(if (favoriteUris.contains(uri.toString())) "Quitar de favoritos" else "Agregar a favoritos")
                 .setOnMenuItemClickListener {
                     if (!favoriteUris.add(uri.toString())) favoriteUris.remove(uri.toString())
