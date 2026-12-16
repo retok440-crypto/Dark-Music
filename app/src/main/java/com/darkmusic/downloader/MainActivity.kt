@@ -56,6 +56,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
     private lateinit var downloadButton: Button
+    private lateinit var scanButton: Button
     private lateinit var previewImage: ImageView
     private lateinit var previewTitle: TextView
     private lateinit var rootContainer: LinearLayout
@@ -126,6 +127,7 @@ class MainActivity : Activity() {
         }
         waveBackground = WaveBackgroundDrawable()
         buildUi()
+        handleIncomingShare(intent)
         if (settingsPrefs.getBoolean("keep_screen_on", false)) window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         waveBackground?.setTheme(settingsPrefs.getInt("visual_theme", 0))
     }
@@ -178,6 +180,16 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(12), dp(16), dp(12))
             setBackgroundColor(Color.rgb(28, 32, 40))
         }
+        scanButton = Button(this).apply {
+            text = "ESCANEAR"; textSize = 15f
+            setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(55, 58, 68))
+            isAllCaps = false
+            setOnClickListener {
+                val sharedUrl = urlInput.text.toString().trim()
+                if (sharedUrl.isBlank()) status.text = "Pega o comparte primero un enlace."
+                else schedulePreview(sharedUrl)
+            }
+        }
         downloadButton = Button(this).apply {
             text = "DESCARGAR MP3"; textSize = 16f
             setTextColor(Color.BLACK); setBackgroundColor(accentColor)
@@ -198,7 +210,9 @@ class MainActivity : Activity() {
         rootContainer.addView(previewTitle, LinearLayout.LayoutParams(-1, dp(58)))
         rootContainer.addView(Space(this), LinearLayout.LayoutParams(1, dp(8)))
         rootContainer.addView(urlInput, LinearLayout.LayoutParams(-1, dp(54)))
-        rootContainer.addView(Space(this), LinearLayout.LayoutParams(1, dp(12)))
+        rootContainer.addView(Space(this), LinearLayout.LayoutParams(1, dp(8)))
+        rootContainer.addView(scanButton, LinearLayout.LayoutParams(-1, dp(48)))
+        rootContainer.addView(Space(this), LinearLayout.LayoutParams(1, dp(8)))
         rootContainer.addView(downloadButton, LinearLayout.LayoutParams(-1, dp(54)))
         rootContainer.addView(progress, LinearLayout.LayoutParams(-1, dp(8)))
         rootContainer.addView(status, LinearLayout.LayoutParams(-1, dp(52)))
@@ -562,6 +576,35 @@ class MainActivity : Activity() {
             }
             override fun afterTextChanged(s: Editable?) {}
         })
+    }
+
+    override fun onNewIntent(intent: Intent?) {
+        super.onNewIntent(intent)
+        if (intent != null) {
+            setIntent(intent)
+            handleIncomingShare(intent)
+        }
+    }
+
+    private fun handleIncomingShare(incoming: Intent) {
+        if (incoming.action != Intent.ACTION_SEND) return
+        val sharedText = incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
+        val sharedUrl = Regex("https?://[^\\s<>\\\"']+", RegexOption.IGNORE_CASE)
+            .find(sharedText)?.value
+            ?.trimEnd('.', ',', ';', ')', ']', '!')
+            ?: incoming.data?.toString()
+            ?: sharedText.trim().takeIf { it.startsWith("http://") || it.startsWith("https://") }
+        if (sharedUrl.isNullOrBlank()) {
+            runOnUiThread { toast("No se encontró un enlace válido en lo compartido.") }
+            return
+        }
+        runOnUiThread {
+            showTab(0)
+            urlInput.setText(sharedUrl)
+            urlInput.setSelection(urlInput.text.length)
+            status.text = "Enlace recibido. Pulsa ESCANEAR para revisar el vídeo."
+            rootContainer.post { urlInput.requestFocus() }
+        }
     }
 
     companion object {
