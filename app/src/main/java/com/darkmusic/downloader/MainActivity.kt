@@ -1537,13 +1537,12 @@ class MainActivity : Activity() {
                     carousel.smoothScrollTo((item.left + item.width / 2 - carousel.width / 2).coerceAtLeast(0), 0)
                 }
             }
-            carousel.setOnScrollChangeListener { _, _, _, _, _ -> updateLibraryCarouselFocus() }
-            carousel.setOnTouchListener { _, event ->
-                if (event.actionMasked == android.view.MotionEvent.ACTION_UP ||
-                    event.actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
-                    carousel.postDelayed({ snapLibraryCarousel() }, 100L)
-                }
-                false
+            // Espera a que termine el desplazamiento y la inercia antes de centrar.
+            val settleCarousel = Runnable { snapLibraryCarousel() }
+            carousel.setOnScrollChangeListener { _, _, _, _, _ ->
+                updateLibraryCarouselFocus()
+                carousel.removeCallbacks(settleCarousel)
+                carousel.postDelayed(settleCarousel, 260L)
             }
             libraryPageContent.addView(carousel, LinearLayout.LayoutParams(-1, dp(292)))
             carousel.post {
