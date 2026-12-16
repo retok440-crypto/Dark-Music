@@ -1548,9 +1548,9 @@ class MainActivity : Activity() {
                         carousel.smoothScrollTo(target, 0)
                     } else {
                         // Mantener siempre el scroll dentro de la vuelta central.
-                        if (cycleWidth > 0 && carousel.scrollX < cycleWidth / 2) {
+                        if (cycleWidth > 0 && carousel.scrollX < cycleWidth) {
                             carousel.scrollTo(carousel.scrollX + cycleWidth, 0)
-                        } else if (cycleWidth > 0 && carousel.scrollX > cycleWidth * 3 / 2) {
+                        } else if (cycleWidth > 0 && carousel.scrollX > cycleWidth * 2) {
                             carousel.scrollTo(carousel.scrollX - cycleWidth, 0)
                         }
                         updateLibraryCarouselFocus()
