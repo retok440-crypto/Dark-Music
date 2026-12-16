@@ -150,7 +150,7 @@ class MainActivity : Activity() {
 
         val title = TextView(this).apply {
             text = "DARK MUSIC"; textSize = 29f
-            setTextColor(Color.rgb(183, 255, 60)); gravity = Gravity.CENTER
+            setTextColor(accentColor); gravity = Gravity.CENTER
         }
         val subtitle = TextView(this).apply {
             text = "DESCARGADOR MP3"; textSize = 13f
@@ -164,7 +164,7 @@ class MainActivity : Activity() {
         }
         val previewFrame = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL; setPadding(dp(3), dp(3), dp(3), dp(3))
-            setBackgroundColor(Color.rgb(183, 255, 60))
+            setBackgroundColor(accentColor)
             addView(previewImage, LinearLayout.LayoutParams(-1, dp(210)))
         }
         previewTitle = TextView(this).apply {
@@ -180,7 +180,7 @@ class MainActivity : Activity() {
         }
         downloadButton = Button(this).apply {
             text = "DESCARGAR MP3"; textSize = 16f
-            setTextColor(Color.BLACK); setBackgroundColor(Color.rgb(183, 255, 60))
+            setTextColor(Color.BLACK); setBackgroundColor(accentColor)
             isAllCaps = false; setOnClickListener { startDownload() }
         }
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -310,7 +310,7 @@ class MainActivity : Activity() {
         }
         val libraryTitle = TextView(this).apply {
             text = "MI MÚSICA"; textSize = 17f
-            setTextColor(Color.rgb(183, 255, 60)); gravity = Gravity.CENTER_VERTICAL
+            setTextColor(accentColor); gravity = Gravity.CENTER_VERTICAL
             setPadding(0, dp(10), 0, dp(6))
         }
         libraryToggleButton = TextView(this).apply {
@@ -642,15 +642,15 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(22, 28, 36))
         }
         panel.addView(TextView(this).apply {
-            text = "VOLUMEN DE MÚSICA"; textSize = 14f; setTextColor(Color.rgb(183, 255, 60))
+            text = "VOLUMEN DE MÚSICA"; textSize = 14f; setTextColor(accentColor)
         })
         val value = TextView(this).apply {
             text = "${(volumeLevel * 100).toInt()}%"; setTextColor(Color.WHITE); gravity = Gravity.CENTER
         }
         val slider = SeekBar(this).apply {
             max = 100; progress = (volumeLevel * 100).toInt()
-            progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(183, 255, 60))
-            thumbTintList = android.content.res.ColorStateList.valueOf(Color.rgb(183, 255, 60))
+            progressTintList = android.content.res.ColorStateList.valueOf(accentColor)
+            thumbTintList = android.content.res.ColorStateList.valueOf(accentColor)
         }
         slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar?, progress: Int, fromUser: Boolean) {
@@ -696,7 +696,7 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(18, 23, 30))
         }
         panel.addView(TextView(this).apply {
-            text = "ECUALIZADOR"; textSize = 17f; setTextColor(Color.rgb(183, 255, 60))
+            text = "ECUALIZADOR"; textSize = 17f; setTextColor(accentColor)
         })
         val range = eq.bandLevelRange
         val minLevel = range[0].toInt()
@@ -712,8 +712,8 @@ class MainActivity : Activity() {
             val slider = SeekBar(this).apply {
                 max = maxLevel - minLevel
                 progress = eq.getBandLevel(band.toShort()).toInt() - minLevel
-                progressTintList = android.content.res.ColorStateList.valueOf(Color.rgb(183, 255, 60))
-                thumbTintList = android.content.res.ColorStateList.valueOf(Color.rgb(183, 255, 60))
+                progressTintList = android.content.res.ColorStateList.valueOf(accentColor)
+                thumbTintList = android.content.res.ColorStateList.valueOf(accentColor)
             }
             slider.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
                 override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
@@ -764,7 +764,7 @@ class MainActivity : Activity() {
         for (index in 0 until pageFrame.childCount) {
             pageFrame.getChildAt(index).visibility = if (index == selected) View.VISIBLE else View.GONE
         }
-        val active = Color.rgb(183, 255, 60)
+        val active = accentColor
         val inactive = Color.LTGRAY
         downloaderTab.imageTintList = android.content.res.ColorStateList.valueOf(if (selected == 0) active else inactive)
         playerTab.imageTintList = android.content.res.ColorStateList.valueOf(if (selected == 1) active else inactive)
@@ -1379,7 +1379,7 @@ class MainActivity : Activity() {
     private fun renderLibraryPage() {
         if (!::libraryPageContent.isInitialized) return
         libraryPageContent.removeAllViews()
-        val accent = Color.rgb(183, 255, 60)
+        val accent = accentColor
         fun text(value: String, size: Float, color: Int = Color.WHITE) = TextView(this).apply {
             text = value; textSize = size; setTextColor(color)
         }
@@ -1445,7 +1445,7 @@ class MainActivity : Activity() {
                 setBackgroundColor(Color.rgb(30, 25, 38))
                 if (favorites) {
                     setImageResource(R.drawable.ic_favorite_filled)
-                    imageTintList = android.content.res.ColorStateList.valueOf(Color.rgb(183, 255, 60))
+                    imageTintList = android.content.res.ColorStateList.valueOf(accentColor)
                     setPadding(dp(42), dp(42), dp(42), dp(42))
                     scaleType = ImageView.ScaleType.CENTER_INSIDE
                 } else setImageResource(android.R.drawable.ic_menu_gallery)
@@ -1732,12 +1732,12 @@ class MainActivity : Activity() {
         if (!::favoriteButton.isInitialized) return
         val isFavorite = currentTrackUri?.toString()?.let { favoriteUris.contains(it) } == true
         favoriteButton.setImageResource(if (isFavorite) R.drawable.ic_favorite_filled else R.drawable.ic_favorite)
-        favoriteButton.imageTintList = android.content.res.ColorStateList.valueOf(if (isFavorite) Color.rgb(183, 255, 60) else Color.LTGRAY)
+        favoriteButton.imageTintList = android.content.res.ColorStateList.valueOf(if (isFavorite) accentColor else Color.LTGRAY)
         favoriteButton.contentDescription = if (isFavorite) "Quitar de favoritos" else "Añadir a favoritos"
         repeatButton.setImageResource(if (repeatMode == 2) R.drawable.ic_repeat_one else R.drawable.ic_repeat)
-        repeatButton.imageTintList = android.content.res.ColorStateList.valueOf(if (repeatMode == 0) Color.LTGRAY else Color.rgb(183, 255, 60))
+        repeatButton.imageTintList = android.content.res.ColorStateList.valueOf(if (repeatMode == 0) Color.LTGRAY else accentColor)
         repeatButton.contentDescription = when (repeatMode) { 1 -> "Repetir lista"; 2 -> "Repetir canción"; else -> "Repetición desactivada" }
-        shuffleButton.imageTintList = android.content.res.ColorStateList.valueOf(if (shuffleEnabled) Color.rgb(183, 255, 60) else Color.LTGRAY)
+        shuffleButton.imageTintList = android.content.res.ColorStateList.valueOf(if (shuffleEnabled) accentColor else Color.LTGRAY)
         shuffleButton.contentDescription = if (shuffleEnabled) "Reproducción aleatoria activada" else "Reproducción aleatoria desactivada"
     }
 
@@ -1775,12 +1775,77 @@ class MainActivity : Activity() {
         toast("Añadida a la cola (${playbackQueue.size}).")
     }
 
+    private val accentColor: Int
+        get() = settingsPrefs.getInt("interface_accent", Color.rgb(235, 45, 105))
+
+    private fun showInterfaceColorPicker() {
+        var hue = Color.colorToHSV(accentColor, FloatArray(3)).let { hsv -> hsv[0] }
+        val preview = View(this).apply {
+            background = GradientDrawable().apply {
+                setColor(Color.HSVToColor(floatArrayOf(hue, 0.82f, 0.95f)))
+                cornerRadius = dp(18).toFloat()
+            }
+        }
+        val hueBar = SeekBar(this).apply {
+            max = 359
+            progress = hue.toInt()
+            progressTintList = android.content.res.ColorStateList.valueOf(accentColor)
+            thumbTintList = android.content.res.ColorStateList.valueOf(accentColor)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                    hue = value.toFloat()
+                    preview.background = GradientDrawable().apply {
+                        setColor(Color.HSVToColor(floatArrayOf(hue, 0.82f, 0.95f)))
+                        cornerRadius = dp(18).toFloat()
+                    }
+                }
+                override fun onStartTrackingTouch(bar: SeekBar?) {}
+                override fun onStopTrackingTouch(bar: SeekBar?) {}
+            })
+        }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(18), dp(22), dp(8))
+            addView(TextView(this@MainActivity).apply {
+                text = "Elige un color para toda la interfaz"
+                setTextColor(Color.WHITE); textSize = 14f
+            })
+            addView(preview, LinearLayout.LayoutParams(-1, dp(74)).apply {
+                topMargin = dp(16); bottomMargin = dp(12)
+            })
+            addView(hueBar)
+            addView(TextView(this@MainActivity).apply {
+                text = "Desliza para elegir el tono"
+                setTextColor(Color.LTGRAY); textSize = 12f
+            })
+        }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Color de interfaz")
+            .setView(panel)
+            .setNegativeButton("RANDOM", null)
+            .setPositiveButton("ACEPTAR", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEGATIVE).setOnClickListener {
+                hue = (0..359).random().toFloat()
+                hueBar.progress = hue.toInt()
+            }
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val chosen = Color.HSVToColor(floatArrayOf(hue, 0.82f, 0.95f))
+                settingsPrefs.edit().putInt("interface_accent", chosen).apply()
+                dialog.dismiss()
+                recreate()
+            }
+        }
+        dialog.show()
+    }
+
     private fun showPlayerOptions(anchor: View) {
         val menu = PopupMenu(this, anchor)
         menu.menu.add("Ecualizador").setOnMenuItemClickListener { showEqualizerPanel(); true }
         menu.menu.add("Temporizador para dormir").setOnMenuItemClickListener { showSleepTimerDialog(); true }
         menu.menu.add("Escanear biblioteca").setOnMenuItemClickListener { refreshLibrary(); toast("Biblioteca actualizada."); true }
-        menu.menu.add("Ajustes").setOnMenuItemClickListener { showPlayerSettings(); true }
+        menu.menu.add("Ajustes").setOnMenuItemClickListener { showPlayerSettings(); true }\n        menu.menu.add("Color de interfaz").setOnMenuItemClickListener { showInterfaceColorPicker(); true }
         menu.menu.add("Ayuda e información").setOnMenuItemClickListener {
             android.app.AlertDialog.Builder(this)
                 .setTitle("DARK MUSIC")
