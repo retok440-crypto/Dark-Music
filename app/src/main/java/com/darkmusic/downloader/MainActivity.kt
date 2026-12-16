@@ -71,6 +71,7 @@ class MainActivity : Activity() {
     private lateinit var libraryPage: LinearLayout
     private lateinit var libraryPageContent: LinearLayout
     private lateinit var explorerFolders: LinearLayout
+    private lateinit var explorerCarouselScroll: HorizontalScrollView
     private lateinit var explorerStatus: TextView
     private val selectedFolderUris = mutableListOf<String>()
     private val libraryTracks = mutableListOf<Pair<Uri, String>>()
@@ -452,8 +453,22 @@ class MainActivity : Activity() {
             setOnClickListener { openFolderPicker(); animatePlayerButton(this) }
         }
         explorerFolders = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, dp(5), 0, dp(5))
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(18), dp(18), dp(18), dp(22))
+        }
+        explorerCarouselScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            clipToPadding = false
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(explorerFolders, HorizontalScrollView.LayoutParams(-2, -2))
+            setOnTouchListener { _, event ->
+                if (event.actionMasked == android.view.MotionEvent.ACTION_UP ||
+                    event.actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
+                    postDelayed({ snapExplorerCarouselToCenter() }, 90L)
+                }
+                false
+            }
         }
         explorerStatus = TextView(this).apply {
             text = "Aún no has seleccionado carpetas."
@@ -487,7 +502,8 @@ class MainActivity : Activity() {
         }
         val addFolderParams = LinearLayout.LayoutParams(-1, dp(54)).apply { topMargin = dp(16) }
         explorerPage.addView(addFolderButton, addFolderParams)
-        explorerPage.addView(explorerFolders, LinearLayout.LayoutParams(-1, -2))
+        explorerPage.addView(explorerCarouselScroll, LinearLayout.LayoutParams(-1, dp(292)))
+        explorerCarouselScroll.setOnScrollChangeListener { _, _, _, _, _ -> updateExplorerCarouselFocus() }
         explorerPage.addView(explorerStatus, LinearLayout.LayoutParams(-1, -2))
         explorerPage.addView(Space(this), LinearLayout.LayoutParams(1, 0, 1f))
         explorerPage.addView(refreshLibraryButton, LinearLayout.LayoutParams(-1, dp(58)))
@@ -823,64 +839,102 @@ class MainActivity : Activity() {
         explorerFolders.removeAllViews()
         if (selectedFolderUris.isEmpty()) {
             explorerFolders.addView(TextView(this).apply {
-                text = "Agrega una o varias carpetas para buscar tus canciones."
+                text = "Agrega una o varias carpetas para verlas aquí."
                 setTextColor(Color.LTGRAY); textSize = 14f
-                setPadding(0, dp(22), 0, dp(22))
-            })
+                gravity = Gravity.CENTER
+                setPadding(dp(22), dp(24), dp(22), dp(24))
+            }, LinearLayout.LayoutParams(dp(250), dp(220)))
         } else {
-            selectedFolderUris.toList().forEach { value ->
+            selectedFolderUris.toList().forEachIndexed { index, value ->
                 val uri = Uri.parse(value)
-                val row = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPadding(dp(12), dp(7), dp(8), dp(7))
-                    background = GradientDrawable().apply {
-                        setColor(Color.rgb(17, 20, 27))
-                        cornerRadius = dp(13).toFloat()
-                        setStroke(dp(1), Color.rgb(38, 42, 52))
+                val folderName = folderDisplayName(uri)
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    gravity = Gravity.CENTER
+                    setPadding(dp(12), dp(12), dp(12), dp(12))
+                    background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                        intArrayOf(Color.rgb(47, 25, 56), Color.rgb(20, 22, 31))).apply {
+                        cornerRadius = dp(24).toFloat()
+                        setStroke(dp(1), Color.argb(105, 235, 45, 105))
                     }
-                }
-                val folderInfo = LinearLayout(this).apply {
-                    orientation = LinearLayout.HORIZONTAL
-                    gravity = Gravity.CENTER_VERTICAL
-                }
-                folderInfo.addView(TextView(this).apply {
-                    text = "♫"
-                    textSize = 22f
-                    setTextColor(Color.rgb(255, 75, 125))
-                    gravity = Gravity.CENTER
-                }, LinearLayout.LayoutParams(dp(36), dp(42)))
-                folderInfo.addView(TextView(this).apply {
-                    text = folderDisplayName(uri)
-                    textSize = 14f
-                    setTextColor(Color.WHITE)
-                    maxLines = 2
-                    ellipsize = android.text.TextUtils.TruncateAt.END
-                    gravity = Gravity.CENTER_VERTICAL
-                }, LinearLayout.LayoutParams(0, dp(44), 1f))
-                row.addView(folderInfo, LinearLayout.LayoutParams(0, dp(48), 1f))
-                row.addView(TextView(this).apply {
-                    text = "×"
-                    textSize = 25f
-                    gravity = Gravity.CENTER
-                    setTextColor(Color.rgb(255, 90, 130))
-                    contentDescription = "Quitar carpeta"
+                    elevation = dp(5).toFloat()
                     isClickable = true
+                    isFocusable = true
                     setOnClickListener {
-                        selectedFolderUris.remove(value)
-                        saveSelectedFolders()
-                        renderSelectedFolders()
-                        refreshLibrary()
+                        val target = left + width / 2 - explorerCarouselScroll.width / 2
+                        explorerCarouselScroll.smoothScrollTo(target.coerceAtLeast(0), 0)
                     }
-                }, LinearLayout.LayoutParams(dp(42), dp(44)))
-                explorerFolders.addView(row)
-                val spacer = Space(this)
-                explorerFolders.addView(spacer, LinearLayout.LayoutParams(1, dp(8)))
+                }
+                val artwork = FrameLayout(this).apply {
+                    background = GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                        intArrayOf(Color.rgb(90, 40, 105), Color.rgb(28, 22, 43), Color.rgb(13, 17, 25))).apply {
+                        cornerRadius = dp(19).toFloat()
+                    }
+                }
+                val halo = View(this).apply {
+                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(38, 235, 45, 150)) }
+                }
+                artwork.addView(halo, FrameLayout.LayoutParams(dp(132), dp(132), Gravity.CENTER))
+                artwork.addView(TextView(this).apply {
+                    text = "♫"; textSize = 76f; gravity = Gravity.CENTER
+                    setTextColor(Color.WHITE); setShadowLayer(dp(15).toFloat(), 0f, 0f, Color.rgb(211, 68, 255))
+                }, FrameLayout.LayoutParams(-1, -1))
+                card.addView(artwork, LinearLayout.LayoutParams(-1, dp(168)))
+                card.addView(TextView(this).apply {
+                    text = folderName; textSize = 17f; setTextColor(Color.WHITE)
+                    typeface = android.graphics.Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+                    maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPadding(0, dp(13), 0, dp(3))
+                }, LinearLayout.LayoutParams(-1, dp(34)))
+                card.addView(TextView(this).apply {
+                    text = "CARPETA ${index + 1}"; textSize = 11f; letterSpacing = 0.12f
+                    setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
+                }, LinearLayout.LayoutParams(-1, dp(22)))
+                card.addView(TextView(this).apply {
+                    text = "×"; textSize = 22f; gravity = Gravity.CENTER; setTextColor(Color.WHITE)
+                    background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(155, 15, 17, 25)); setStroke(dp(1), Color.argb(130, 235, 45, 105)) }
+                    contentDescription = "Quitar carpeta"; isClickable = true
+                    setOnClickListener {
+                        selectedFolderUris.remove(value); saveSelectedFolders(); renderSelectedFolders(); refreshLibrary()
+                    }
+                }, LinearLayout.LayoutParams(dp(34), dp(34)).apply { gravity = Gravity.CENTER; topMargin = dp(7) })
+                explorerFolders.addView(card, LinearLayout.LayoutParams(dp(238), dp(258)).apply { marginStart = dp(9); marginEnd = dp(9) })
+            }
+            explorerFolders.post {
+                if (explorerCarouselScroll.scrollX == 0) {
+                    val first = explorerFolders.getChildAt(0) ?: return@post
+                    explorerCarouselScroll.scrollTo((first.left + first.width / 2 - explorerCarouselScroll.width / 2).coerceAtLeast(0), 0)
+                }
+                updateExplorerCarouselFocus()
             }
         }
-        explorerStatus.text = "${selectedFolderUris.size} carpeta(s) seleccionada(s)."
+        explorerStatus.text = "${selectedFolderUris.size} carpeta(s) seleccionada(s). Desliza para explorar."
     }
 
+    private fun snapExplorerCarouselToCenter() {
+        if (!::explorerCarouselScroll.isInitialized || explorerFolders.childCount == 0) return
+        val center = explorerCarouselScroll.scrollX + explorerCarouselScroll.width / 2
+        var closest: View? = null; var distance = Int.MAX_VALUE
+        for (i in 0 until explorerFolders.childCount) {
+            val child = explorerFolders.getChildAt(i)
+            val d = kotlin.math.abs((child.left + child.width / 2) - center)
+            if (d < distance) { distance = d; closest = child }
+        }
+        closest?.let { child -> explorerCarouselScroll.smoothScrollTo((child.left + child.width / 2 - explorerCarouselScroll.width / 2).coerceAtLeast(0), 0) }
+    }
+
+    private fun updateExplorerCarouselFocus() {
+        if (!::explorerCarouselScroll.isInitialized || explorerFolders.childCount == 0) return
+        val center = explorerCarouselScroll.scrollX + explorerCarouselScroll.width / 2
+        for (i in 0 until explorerFolders.childCount) {
+            val child = explorerFolders.getChildAt(i)
+            val distance = kotlin.math.abs((child.left + child.width / 2) - center).toFloat()
+            val factor = (1f - distance / (explorerCarouselScroll.width * 0.92f)).coerceIn(0f, 1f)
+            val scale = 0.78f + factor * 0.22f
+            child.animate().scaleX(scale).scaleY(scale).alpha(0.48f + factor * 0.52f).setDuration(150L).start()
+            child.elevation = dp(3 + (factor * 9).toInt()).toFloat()
+        }
+    }
     private fun scanFolder(treeUri: Uri, documentId: String, output: MutableList<Pair<Uri, String>>,
                            visited: MutableSet<String>, depth: Int = 0) {
         if (depth > 12 || !visited.add(documentId)) return
