@@ -579,14 +579,6 @@ class MainActivity : Activity() {
         })
     }
 
-    override fun onNewIntent(intent: Intent?) {
-        super.onNewIntent(intent)
-        if (intent != null) {
-            setIntent(intent)
-            handleIncomingShare(intent)
-        }
-    }
-
     private fun handleIncomingShare(incoming: Intent) {
         if (incoming.action != Intent.ACTION_SEND) return
         val sharedText = incoming.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString().orEmpty()
@@ -2250,6 +2242,8 @@ class MainActivity : Activity() {
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        handleIncomingShare(intent)
         when (intent.action) {
             ACTION_MEDIA_PLAY -> if (mediaPlayer?.isPlaying != true) togglePlayback()
             ACTION_MEDIA_PAUSE -> if (mediaPlayer?.isPlaying == true) togglePlayback()
