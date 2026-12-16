@@ -460,7 +460,7 @@ class MainActivity : Activity() {
             isHorizontalScrollBarEnabled = false
             clipToPadding = false
             overScrollMode = View.OVER_SCROLL_NEVER
-            addView(explorerFolders, HorizontalScrollView.LayoutParams(-2, -2))
+            addView(explorerFolders, ViewGroup.LayoutParams(-2, -2))
             setOnTouchListener { _, event ->
                 if (event.actionMasked == android.view.MotionEvent.ACTION_UP ||
                     event.actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
