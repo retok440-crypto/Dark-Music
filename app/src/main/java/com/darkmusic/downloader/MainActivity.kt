@@ -56,7 +56,6 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
     private lateinit var downloadButton: Button
-    private lateinit var scanButton: Button
     private lateinit var previewImage: ImageView
     private lateinit var previewTitle: TextView
     private lateinit var rootContainer: LinearLayout
@@ -78,7 +77,6 @@ class MainActivity : Activity() {
     private val folderPickerRequest = 4312
     private var playerReady = false
     private val previewHandler = Handler(Looper.getMainLooper())
-    private var suppressNextUrlPreview = false
     @Volatile private var previewRequest = 0
     private var previewTask: Runnable? = null
     private var mediaPlayer: MediaPlayer? = null
@@ -93,6 +91,9 @@ class MainActivity : Activity() {
     private var currentTabIndex = 0
     private var swipeDownX = 0f
     private var swipeDownY = 0f
+    private var libraryCarouselView: HorizontalScrollView? = null
+    private var swipeStartedInLibraryCarousel = false
+    private var libraryCarouselSelectedValue = "darkmusic://favorites"
     private var currentTrackUri: Uri? = null
     private val playbackQueue = mutableListOf<Pair<Uri, String>>()
     private var folderPlaybackTracks: List<Pair<Uri, String>> = emptyList()
@@ -181,16 +182,6 @@ class MainActivity : Activity() {
             setPadding(dp(16), dp(12), dp(16), dp(12))
             setBackgroundColor(Color.rgb(28, 32, 40))
         }
-        scanButton = Button(this).apply {
-            text = "ESCANEAR"; textSize = 15f
-            setTextColor(Color.WHITE); setBackgroundColor(Color.rgb(55, 58, 68))
-            isAllCaps = false
-            setOnClickListener {
-                val sharedUrl = urlInput.text.toString().trim()
-                if (sharedUrl.isBlank()) status.text = "Pega o comparte primero un enlace."
-                else schedulePreview(sharedUrl)
-            }
-        }
         downloadButton = Button(this).apply {
             text = "DESCARGAR MP3"; textSize = 16f
             setTextColor(Color.BLACK); setBackgroundColor(accentColor)
@@ -211,8 +202,6 @@ class MainActivity : Activity() {
         rootContainer.addView(previewTitle, LinearLayout.LayoutParams(-1, dp(58)))
         rootContainer.addView(Space(this), LinearLayout.LayoutParams(1, dp(8)))
         rootContainer.addView(urlInput, LinearLayout.LayoutParams(-1, dp(54)))
-        rootContainer.addView(Space(this), LinearLayout.LayoutParams(1, dp(8)))
-        rootContainer.addView(scanButton, LinearLayout.LayoutParams(-1, dp(48)))
         rootContainer.addView(Space(this), LinearLayout.LayoutParams(1, dp(8)))
         rootContainer.addView(downloadButton, LinearLayout.LayoutParams(-1, dp(54)))
         rootContainer.addView(progress, LinearLayout.LayoutParams(-1, dp(8)))
@@ -573,7 +562,7 @@ class MainActivity : Activity() {
         urlInput.addTextChangedListener(object : TextWatcher {
             override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
             override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                if (!suppressNextUrlPreview) schedulePreview(s?.toString()?.trim().orEmpty())
+                schedulePreview(s?.toString()?.trim().orEmpty())
             }
             override fun afterTextChanged(s: Editable?) {}
         })
@@ -593,11 +582,9 @@ class MainActivity : Activity() {
         }
         runOnUiThread {
             showTab(0)
-            suppressNextUrlPreview = true
             urlInput.setText(sharedUrl)
-            suppressNextUrlPreview = false
             urlInput.setSelection(urlInput.text.length)
-            status.text = "Enlace recibido. Pulsa ESCANEAR para revisar el vídeo."
+            status.text = "Enlace recibido. Buscando carátula..."
             rootContainer.post { urlInput.requestFocus() }
         }
     }
@@ -1246,7 +1233,7 @@ class MainActivity : Activity() {
             }.start()
         }
         previewTask = task
-        previewHandler.postDelayed(task, 850)
+        previewHandler.postDelayed(task, 450)
     }
 
     private fun startDownload() {
@@ -1462,6 +1449,7 @@ class MainActivity : Activity() {
             val tracks = libraryTracksForFolder(value)
             val name = if (favorites) "Favoritos" else folderDisplayName(Uri.parse(value))
             val card = LinearLayout(this).apply {
+                tag = value
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(5), dp(5), dp(5), dp(7))
                 background = GradientDrawable().apply {
@@ -1558,16 +1546,37 @@ class MainActivity : Activity() {
                 }
             }
             var cycleWidth = 0
+            var lastCenteredValue = libraryCarouselSelectedValue
             fun updateLibraryCarouselFocus() {
-                if (carousel.width == 0) return
+                if (carousel.width == 0 || carouselTrack.childCount == 0) return
                 val center = carousel.scrollX + carousel.width / 2
+                var nearest: View? = null
+                var nearestDistance = Int.MAX_VALUE
                 for (i in 0 until carouselTrack.childCount) {
                     val item = carouselTrack.getChildAt(i)
-                    val distance = kotlin.math.abs((item.left + item.width / 2) - center).toFloat()
+                    val distance = kotlin.math.abs((item.left + item.width / 2) - center)
                     val factor = 1f - (distance / (carousel.width * 0.92f)).coerceIn(0f, 1f)
-                    val scale = 0.86f + 0.14f * factor
-                    item.animate().scaleX(scale).scaleY(scale).alpha(0.48f + 0.52f * factor)
-                        .translationZ(dp(12).toFloat() * factor).setDuration(180L).start()
+                    item.scaleX = 0.86f + 0.14f * factor
+                    item.scaleY = 0.86f + 0.14f * factor
+                    item.alpha = 0.48f + 0.52f * factor
+                    item.translationZ = dp(12).toFloat() * factor
+                    if (distance < nearestDistance) { nearestDistance = distance; nearest = item }
+                }
+                nearest?.let { item ->
+                    val value = item.tag as? String ?: return@let
+                    if (value != lastCenteredValue) {
+                        lastCenteredValue = value
+                        libraryCarouselSelectedValue = value
+                    }
+                    for (i in 0 until carouselTrack.childCount) {
+                        val card = carouselTrack.getChildAt(i)
+                        val selected = card === item
+                        card.background = GradientDrawable().apply {
+                            setColor(Color.rgb(13, 13, 17))
+                            setStroke(dp(if (selected) 3 else 1), if (selected) accent else Color.rgb(48, 43, 58))
+                            cornerRadius = dp(18).toFloat()
+                        }
+                    }
                 }
             }
             fun snapLibraryCarousel() {
@@ -1581,16 +1590,14 @@ class MainActivity : Activity() {
                     if (d < distance) { distance = d; closest = item }
                 }
                 closest?.let { item ->
-                    val target = (item.left + item.width / 2 - carousel.width / 2).coerceAtLeast(0)
-                    if (kotlin.math.abs(target - carousel.scrollX) > dp(3)) {
-                        carousel.smoothScrollTo(target, 0)
-                    } else {
-                        // Mantener siempre el scroll dentro de la vuelta central.
-                        if (cycleWidth > 0 && carousel.scrollX < cycleWidth) {
-                            carousel.scrollTo(carousel.scrollX + cycleWidth, 0)
-                        } else if (cycleWidth > 0 && carousel.scrollX > cycleWidth * 2) {
-                            carousel.scrollTo(carousel.scrollX - cycleWidth, 0)
-                        }
+                    val maxScroll = (carouselTrack.width - carousel.width).coerceAtLeast(0)
+                    val target = (item.left + item.width / 2 - carousel.width / 2).coerceIn(0, maxScroll)
+                    libraryCarouselSelectedValue = item.tag as? String ?: libraryCarouselSelectedValue
+                    lastCenteredValue = libraryCarouselSelectedValue
+                    if (kotlin.math.abs(target - carousel.scrollX) > dp(2)) carousel.smoothScrollTo(target, 0)
+                    else {
+                        if (cycleWidth > 0 && carousel.scrollX < cycleWidth) carousel.scrollTo(carousel.scrollX + cycleWidth, 0)
+                        else if (cycleWidth > 0 && carousel.scrollX > cycleWidth * 2) carousel.scrollTo(carousel.scrollX - cycleWidth, 0)
                         updateLibraryCarouselFocus()
                     }
                 }
@@ -1599,17 +1606,16 @@ class MainActivity : Activity() {
             carousel.setOnScrollChangeListener { _, _, _, _, _ ->
                 updateLibraryCarouselFocus()
                 carousel.removeCallbacks(settleCarousel)
-                carousel.postDelayed(settleCarousel, 190L)
+                carousel.postDelayed(settleCarousel, 360L)
             }
-            // El evento de soltar el dedo acelera el asentado; la inercia sigue activa.
             carousel.setOnTouchListener { _, event ->
-                if (event.action == android.view.MotionEvent.ACTION_UP ||
-                    event.action == android.view.MotionEvent.ACTION_CANCEL) {
+                if (event.action == android.view.MotionEvent.ACTION_UP || event.action == android.view.MotionEvent.ACTION_CANCEL) {
                     carousel.removeCallbacks(settleCarousel)
-                    carousel.postDelayed(settleCarousel, 220L)
+                    carousel.postDelayed(settleCarousel, 380L)
                 }
                 false
             }
+            libraryCarouselView = carousel
             libraryPageContent.addView(carousel, LinearLayout.LayoutParams(-1, dp(292)))
             carousel.post {
                 if (cycleCount > 0 && carouselTrack.childCount >= cycleCount * 3) {
@@ -1620,11 +1626,13 @@ class MainActivity : Activity() {
                     val firstMiddle = carouselTrack.getChildAt(cycleCount)
                     carousel.scrollTo((firstMiddle.left + firstMiddle.width / 2 -
                         carousel.width / 2).coerceAtLeast(0), 0)
+                    libraryCarouselSelectedValue = firstMiddle.tag as? String ?: "darkmusic://favorites"
                 }
                 updateLibraryCarouselFocus()
             }
             libraryPageContent.addView(action("↻  ACTUALIZAR") { refreshLibrary() })
         } else {
+            libraryCarouselView = null
             val folderName = if (opened == "darkmusic://favorites") "Favoritos" else folderDisplayName(Uri.parse(opened))
             addHeader(folderName, true)
             val search = EditText(this).apply {
@@ -2222,6 +2230,13 @@ class MainActivity : Activity() {
             android.view.MotionEvent.ACTION_DOWN -> {
                 swipeDownX = event.x
                 swipeDownY = event.y
+                swipeStartedInLibraryCarousel = false
+                if (currentTabIndex == 3) libraryCarouselView?.let { carousel ->
+                    val location = IntArray(2)
+                    carousel.getLocationOnScreen(location)
+                    swipeStartedInLibraryCarousel = event.rawX >= location[0] && event.rawX <= location[0] + carousel.width &&
+                        event.rawY >= location[1] && event.rawY <= location[1] + carousel.height
+                }
             }
             android.view.MotionEvent.ACTION_UP -> {
                 val dx = event.x - swipeDownX
@@ -2230,11 +2245,12 @@ class MainActivity : Activity() {
                 val horizontalSwipe = kotlin.math.abs(dx) > dp(72) &&
                     kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.25f &&
                     swipeDownY < contentHeight
-                if (horizontalSwipe) {
+                if (horizontalSwipe && !swipeStartedInLibraryCarousel) {
                     if (dx < 0) showTab((currentTabIndex + 1).coerceAtMost(3))
                     else showTab((currentTabIndex - 1).coerceAtLeast(0))
                     return true
                 }
+                swipeStartedInLibraryCarousel = false
             }
         }
         return super.dispatchTouchEvent(event)
