@@ -191,6 +191,8 @@ class MainActivity : Activity() {
         }
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
             max = 100; progress = 0; visibility = View.GONE
+            progressTintList = android.content.res.ColorStateList.valueOf(accentColor)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.argb(55, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
         }
         status = TextView(this).apply {
             text = "Pega un enlace para ver la carátula."; textSize = 13f
