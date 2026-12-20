@@ -361,7 +361,7 @@ class MainActivity : Activity() {
         val explorerHero = FrameLayout(this).apply {
             background = GradientDrawable(
                 GradientDrawable.Orientation.TL_BR,
-                intArrayOf(Color.rgb(91, 69, 91), Color.rgb(35, 42, 58), Color.rgb(12, 15, 23))
+                intArrayOf(Color.rgb(Color.red(accentColor) / 2, Color.green(accentColor) / 2, Color.blue(accentColor) / 2), Color.rgb(35, 42, 58), Color.rgb(12, 15, 23))
             ).apply { cornerRadius = dp(18).toFloat() }
             clipToOutline = true
         }
@@ -393,7 +393,7 @@ class MainActivity : Activity() {
                 color = Color.WHITE
                 strokeCap = android.graphics.Paint.Cap.ROUND
                 strokeWidth = dp(5).toFloat()
-                setShadowLayer(dp(8).toFloat(), 0f, 0f, Color.argb(150, 255, 75, 125))
+                setShadowLayer(dp(8).toFloat(), 0f, 0f, Color.argb(150, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
             }
             private var pulse = 0.5f
             fun setPulse(value: Float) { pulse = value; invalidate() }
@@ -1571,6 +1571,21 @@ class MainActivity : Activity() {
             artworkFrame.addView(playButton, FrameLayout.LayoutParams(dp(46), dp(46), Gravity.BOTTOM or Gravity.END).apply {
                 setMargins(0, 0, dp(12), dp(12))
             })
+            val categoryBadge = TextView(this).apply {
+                text = if (favorites) "★  FAVORITOS" else "♫  CARPETA"
+                textSize = 10f
+                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTextColor(Color.WHITE)
+                setPadding(dp(9), dp(5), dp(9), dp(5))
+                background = GradientDrawable().apply {
+                    setColor(Color.argb(205, 12, 14, 20))
+                    cornerRadius = dp(12).toFloat()
+                    setStroke(dp(1), Color.argb(170, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                }
+            }
+            artworkFrame.addView(categoryBadge, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START).apply {
+                setMargins(dp(9), dp(9), 0, 0)
+            })
             card.addView(artworkFrame, LinearLayout.LayoutParams(-1, dp(170)))
             if (!favorites) {
                 tracks.firstOrNull()?.first?.let { uri ->
@@ -1600,6 +1615,39 @@ class MainActivity : Activity() {
             folders.add("darkmusic://favorites" to true)
             selectedFolderUris.forEach { value -> folders.add(value to false) }
             val cycleCount = folders.size
+            val collectionHeader = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), dp(10), dp(12), dp(8))
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    addView(TextView(this@MainActivity).apply {
+                        text = "TU COLECCIÓN"
+                        textSize = 19f
+                        setTypeface(null, android.graphics.Typeface.BOLD)
+                        setTextColor(Color.WHITE)
+                        letterSpacing = 0.08f
+                    }, LinearLayout.LayoutParams(0, dp(30), 1f))
+                    addView(TextView(this@MainActivity).apply {
+                        text = "${folders.size} listas"
+                        textSize = 12f
+                        setTextColor(accentColor)
+                        setPadding(dp(10), dp(5), dp(10), dp(5))
+                        background = GradientDrawable().apply {
+                            setColor(Color.argb(35, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                            cornerRadius = dp(14).toFloat()
+                            setStroke(dp(1), Color.argb(100, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                        }
+                    })
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = "Desliza para explorar tus carpetas y toca una tarjeta para abrirla."
+                    textSize = 12f
+                    setTextColor(Color.LTGRAY)
+                    setPadding(0, dp(2), 0, 0)
+                })
+            }
+            libraryPageContent.addView(collectionHeader)
             val carouselTrack = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
