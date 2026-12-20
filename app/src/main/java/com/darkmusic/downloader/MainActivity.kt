@@ -75,6 +75,8 @@ class MainActivity : Activity() {
     private val selectedFolderUris = mutableListOf<String>()
     private val libraryTracks = mutableListOf<Pair<Uri, String>>()
     private val folderPickerRequest = 4312
+    private val downloadFolderPickerRequest = 4313
+    private var pendingDownloadFormat = "mp3"
     private var playerReady = false
     private val previewHandler = Handler(Looper.getMainLooper())
     @Volatile private var previewRequest = 0
@@ -183,7 +185,7 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.rgb(28, 32, 40))
         }
         downloadButton = Button(this).apply {
-            text = "DESCARGAR MP3"; textSize = 16f
+            text = "DESCARGAR"; textSize = 16f
             setTextColor(Color.BLACK); setBackgroundColor(accentColor)
             isAllCaps = false; setOnClickListener { startDownload() }
         }
@@ -814,8 +816,20 @@ class MainActivity : Activity() {
     @Deprecated("Deprecated in Android API, retained for broad device compatibility")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != folderPickerRequest || resultCode != RESULT_OK) return
+        if (resultCode != RESULT_OK) return
         val uri = data?.data ?: return
+        if (requestCode == downloadFolderPickerRequest) {
+            val flags = data.flags and (Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+            try {
+                contentResolver.takePersistableUriPermission(uri, flags)
+                settingsPrefs.edit().putString("last_download_folder", uri.toString()).apply()
+                runDownload(pendingDownloadFormat, uri.toString())
+            } catch (_: SecurityException) {
+                toast("Android no permitió guardar el acceso a esa ubicación.")
+            }
+            return
+        }
+        if (requestCode != folderPickerRequest) return
         val flags = data.flags and Intent.FLAG_GRANT_READ_URI_PERMISSION
         try {
             contentResolver.takePersistableUriPermission(uri, flags)
@@ -1242,58 +1256,117 @@ class MainActivity : Activity() {
     }
 
     private fun startDownload() {
-        val url = urlInput.text.toString().trim()
-        if (url.isEmpty()) {
+        if (urlInput.text.toString().trim().isEmpty()) {
             status.text = "Pega primero un enlace."
             return
         }
+        val choices = arrayOf("Descargar MP3 (audio con carátula)", "Descargar vídeo")
+        android.app.AlertDialog.Builder(this)
+            .setTitle("¿Qué deseas descargar?")
+            .setItems(choices) { _, which ->
+                pendingDownloadFormat = if (which == 1) "video" else "mp3"
+                showDownloadDestinationDialog()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
+    }
+
+    private fun showDownloadDestinationDialog() {
+        val saved = settingsPrefs.getString("last_download_folder", null)
+        val label = saved?.let { runCatching { folderDisplayName(Uri.parse(it)) }.getOrDefault("Carpeta guardada") }
+            ?: "Música/DARK MUSIC"
+        val content = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(14), dp(20), dp(8))
+            addView(TextView(this@MainActivity).apply {
+                text = "Última ubicación: $label"
+                textSize = 14f; setTextColor(Color.LTGRAY)
+            })
+        }
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Destino de descarga")
+            .setView(content)
+            .setPositiveButton("Usar última ubicación", null)
+            .setNeutralButton("Cambiar ubicación", null)
+            .setNegativeButton("Cancelar", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(android.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                dialog.dismiss()
+                runDownload(pendingDownloadFormat, saved)
+            }
+            dialog.getButton(android.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                dialog.dismiss()
+                val intent = Intent(Intent.ACTION_OPEN_DOCUMENT_TREE).apply {
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION)
+                }
+                startActivityForResult(intent, downloadFolderPickerRequest)
+            }
+        }
+        dialog.show()
+    }
+
+    private fun runDownload(format: String, destinationUri: String?) {
+        val url = urlInput.text.toString().trim()
         downloadButton.isEnabled = false
         progress.visibility = View.VISIBLE
         progress.isIndeterminate = true
-        status.text = "Descargando audio y carátula..."
+        status.text = if (format == "video") "Descargando vídeo..." else "Descargando audio y carátula..."
         Thread {
             try {
-                val outDir = File(getExternalFilesDir(android.os.Environment.DIRECTORY_MUSIC), "DARK MUSIC")
-                if (!outDir.exists() && !outDir.mkdirs()) error("No se pudo crear la carpeta de salida.")
-                val result = Python.getInstance().getModule("downloader")
-                    .callAttr("download_audio", url, outDir.absolutePath).toString()
-                val data = JSONObject(result)
-                val audio = data.getString("audio")
-                val thumb = data.optString("thumbnail", "")
-                val titleText = data.optString("title", "Audio")
-                val safeName = titleText.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().take(70).ifEmpty { "Audio" }
-                val output = File(cacheDir, "$safeName-${System.currentTimeMillis()}.mp3")
-                val command = buildString {
-                    append("-y -i ").append(quote(audio))
-                    if (thumb.isNotBlank() && File(thumb).exists()) {
-                        append(" -i ").append(quote(thumb))
-                        append(" -map 0:a:0 -map 1:v:0 -c:v mjpeg -disposition:v:0 attached_pic")
-                    } else {
-                        append(" -map 0:a:0")
+                val outDir = File(getExternalFilesDir(Environment.DIRECTORY_MUSIC), "DARK MUSIC")
+                if (!outDir.exists() && !outDir.mkdirs()) error("No se pudo crear la carpeta temporal.")
+                val module = Python.getInstance().getModule("downloader")
+                if (format == "video") {
+                    val data = JSONObject(module.callAttr("download_video", url, outDir.absolutePath).toString())
+                    val source = File(data.getString("video"))
+                    if (!source.exists() || source.length() == 0L) error("No se encontró el vídeo descargado.")
+                    val title = data.optString("title", "Video")
+                    val ext = data.optString("ext", source.extension.ifBlank { "mp4" }).lowercase()
+                    val safeName = title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().take(70).ifEmpty { "Video" }
+                    val mime = when (ext) { "webm" -> "video/webm"; "mkv" -> "video/x-matroska"; else -> "video/mp4" }
+                    publishDownloadedFile(source, "$safeName.$ext", mime, destinationUri, true)
+                    source.delete()
+                    runOnUiThread {
+                        progress.isIndeterminate = false; progress.progress = 100
+                        status.text = "¡Vídeo guardado! $safeName.$ext"
+                        downloadButton.isEnabled = true
                     }
-                    append(" -c:a libmp3lame -b:a 192k -id3v2_version 3")
-                    append(" -metadata title=").append(quote(titleText))
-                    append(" -metadata artist=").append(quote(data.optString("artist", "")))
-                    append(" ").append(quote(output.absolutePath))
-                }
-                runOnUiThread { status.text = "Convirtiendo a MP3 e incrustando carátula..." }
-                val latch = CountDownLatch(1)
-                var success = false
-                FFmpegKit.executeAsync(command) { session ->
-                    success = ReturnCode.isSuccess(session.returnCode)
-                    latch.countDown()
-                }
-                if (!latch.await(15, TimeUnit.MINUTES) || !success || !output.exists() || output.length() == 0L) {
-                    throw RuntimeException("No se pudo convertir el audio a MP3.")
-                }
-                publishToMusicFolder(output, "$safeName.mp3")
-                output.delete()
-                runOnUiThread {
-                    progress.isIndeterminate = false
-                    progress.progress = 100
-                    status.text = "¡MP3 guardado! Música/DARK MUSIC/$safeName.mp3"
-                    downloadButton.isEnabled = true
-                    refreshLibrary()
+                } else {
+                    val data = JSONObject(module.callAttr("download_audio", url, outDir.absolutePath).toString())
+                    val audio = data.getString("audio")
+                    val thumb = data.optString("thumbnail", "")
+                    val title = data.optString("title", "Audio")
+                    val safeName = title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().take(70).ifEmpty { "Audio" }
+                    val output = File(cacheDir, "$safeName-${System.currentTimeMillis()}.mp3")
+                    val command = buildString {
+                        append("-y -i ").append(quote(audio))
+                        if (thumb.isNotBlank() && File(thumb).exists()) {
+                            append(" -i ").append(quote(thumb))
+                            append(" -map 0:a:0 -map 1:v:0 -c:v mjpeg -disposition:v:0 attached_pic")
+                        } else append(" -map 0:a:0")
+                        append(" -c:a libmp3lame -b:a 192k -id3v2_version 3")
+                        append(" -metadata title=").append(quote(title))
+                        append(" -metadata artist=").append(quote(data.optString("artist", "")))
+                        append(" ").append(quote(output.absolutePath))
+                    }
+                    runOnUiThread { status.text = "Convirtiendo a MP3 e incrustando carátula..." }
+                    val latch = CountDownLatch(1)
+                    var success = false
+                    FFmpegKit.executeAsync(command) { session ->
+                        success = ReturnCode.isSuccess(session.returnCode); latch.countDown()
+                    }
+                    if (!latch.await(15, TimeUnit.MINUTES) || !success || !output.exists() || output.length() == 0L) {
+                        throw RuntimeException("No se pudo convertir el audio a MP3.")
+                    }
+                    publishDownloadedFile(output, "$safeName.mp3", "audio/mpeg", destinationUri, false)
+                    output.delete()
+                    runOnUiThread {
+                        progress.isIndeterminate = false; progress.progress = 100
+                        status.text = "¡MP3 guardado! $safeName.mp3"
+                        downloadButton.isEnabled = true
+                        refreshLibrary()
+                    }
                 }
             } catch (e: Exception) {
                 runOnUiThread {
@@ -1304,8 +1377,6 @@ class MainActivity : Activity() {
             }
         }.start()
     }
-
-
 
     private fun refreshLibrary() {
         if (!::libraryContainer.isInitialized || libraryRefreshRunning) return
@@ -2296,35 +2367,43 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
-    private fun publishToMusicFolder(source: File, displayName: String) {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            val values = ContentValues().apply {
-                put(MediaStore.Audio.Media.DISPLAY_NAME, displayName)
-                put(MediaStore.Audio.Media.MIME_TYPE, "audio/mpeg")
-                put(MediaStore.Audio.Media.RELATIVE_PATH, Environment.DIRECTORY_MUSIC + "/DARK MUSIC")
-                put(MediaStore.Audio.Media.IS_PENDING, 1)
-            }
-            val resolver = contentResolver
-            val uri = resolver.insert(MediaStore.Audio.Media.EXTERNAL_CONTENT_URI, values)
-                ?: error("Android no permitió crear el MP3 en Música/DARK MUSIC.")
+    private fun publishDownloadedFile(source: File, displayName: String, mimeType: String, destinationUri: String?, isVideo: Boolean) {
+        if (!destinationUri.isNullOrBlank()) {
+            val tree = Uri.parse(destinationUri)
+            val parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree))
+            val created = DocumentsContract.createDocument(contentResolver, parent, mimeType, displayName)
+                ?: error("No se pudo crear el archivo en la carpeta elegida.")
             try {
-                resolver.openOutputStream(uri)?.use { output ->
+                contentResolver.openOutputStream(created, "w")?.use { output ->
                     source.inputStream().use { input -> input.copyTo(output) }
-                } ?: error("No se pudo escribir el archivo MP3.")
-                val ready = ContentValues().apply {
-                    put(MediaStore.Audio.Media.IS_PENDING, 0)
-                }
-                resolver.update(uri, ready, null, null)
+                } ?: error("No se pudo escribir en la carpeta elegida.")
             } catch (e: Exception) {
-                resolver.delete(uri, null, null)
+                runCatching { DocumentsContract.deleteDocument(contentResolver, created) }
                 throw e
             }
+            return
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            val relative = if (isVideo) Environment.DIRECTORY_MOVIES + "/DARK MUSIC" else Environment.DIRECTORY_MUSIC + "/DARK MUSIC"
+            val collection = if (isVideo) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType)
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relative)
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val uri = contentResolver.insert(collection, values) ?: error("Android no permitió crear el archivo en $relative.")
+            try {
+                contentResolver.openOutputStream(uri)?.use { output -> source.inputStream().use { input -> input.copyTo(output) } }
+                    ?: error("No se pudo escribir el archivo.")
+                contentResolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
+            } catch (e: Exception) {
+                contentResolver.delete(uri, null, null); throw e
+            }
         } else {
-            val folder = File(
-                Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC),
-                "DARK MUSIC"
-            )
-            if (!folder.exists() && !folder.mkdirs()) error("No se pudo crear Música/DARK MUSIC.")
+            val base = Environment.getExternalStoragePublicDirectory(if (isVideo) Environment.DIRECTORY_MOVIES else Environment.DIRECTORY_MUSIC)
+            val folder = File(base, "DARK MUSIC")
+            if (!folder.exists() && !folder.mkdirs()) error("No se pudo crear la carpeta DARK MUSIC.")
             source.copyTo(File(folder, displayName), overwrite = true)
         }
     }
