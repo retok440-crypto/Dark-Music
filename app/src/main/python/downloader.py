@@ -52,3 +52,51 @@ def download_audio(url, output_dir):
         "title": info.get("title") or "Audio",
         "artist": info.get("artist") or info.get("uploader") or ""
     }, ensure_ascii=False)
+
+
+def download_video(url, output_dir):
+    os.makedirs(output_dir, exist_ok=True)
+    for name in os.listdir(output_dir):
+        path = os.path.join(output_dir, name)
+        if os.path.isfile(path):
+            try:
+                os.remove(path)
+            except OSError:
+                pass
+    opts = {
+        "format": "bv*+ba/b",
+        "merge_output_format": "mp4",
+        "outtmpl": os.path.join(output_dir, "%(title).80s.%(ext)s"),
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "overwrites": True,
+    }
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(url, download=True)
+        candidates = []
+        for item in info.get("requested_downloads") or []:
+            candidate = item.get("filepath")
+            if candidate:
+                candidates.append(candidate)
+        prepared = info.get("_filename")
+        if prepared:
+            candidates.append(prepared)
+        candidates.extend(
+            os.path.join(output_dir, name)
+            for name in os.listdir(output_dir)
+            if os.path.isfile(os.path.join(output_dir, name))
+        )
+        video_path = next(
+            (path for path in candidates if os.path.isfile(path) and
+             os.path.splitext(path)[1].lower() in (".mp4", ".mkv", ".webm", ".mov")),
+            None
+        )
+        if not video_path:
+            raise RuntimeError("No se encontró el vídeo final descargado.")
+        extension = os.path.splitext(video_path)[1].lower().lstrip(".") or "mp4"
+        return json.dumps({
+            "video": video_path,
+            "title": info.get("title") or "Video",
+            "ext": extension
+        }, ensure_ascii=False)
