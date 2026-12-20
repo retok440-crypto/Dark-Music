@@ -280,7 +280,12 @@ class MainActivity : Activity() {
         durationLabel = TextView(this).apply {
             text = "0:00"; textSize = 12f; setTextColor(Color.WHITE); gravity = Gravity.END
         }
-        seekBar = SeekBar(this).apply { max = 1000; progress = 0 }
+        seekBar = SeekBar(this).apply {
+            max = 1000; progress = 0
+            progressTintList = android.content.res.ColorStateList.valueOf(accentColor)
+            thumbTintList = android.content.res.ColorStateList.valueOf(accentColor)
+            progressBackgroundTintList = android.content.res.ColorStateList.valueOf(Color.argb(70, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+        }
         timeline.addView(elapsedLabel, LinearLayout.LayoutParams(dp(42), -2))
         timeline.addView(seekBar, LinearLayout.LayoutParams(0, dp(42), 1f))
         timeline.addView(durationLabel, LinearLayout.LayoutParams(dp(42), -2))
@@ -448,7 +453,7 @@ class MainActivity : Activity() {
             background = GradientDrawable().apply {
                 setColor(Color.rgb(22, 25, 33))
                 cornerRadius = dp(15).toFloat()
-                setStroke(dp(1), Color.rgb(255, 65, 119))
+                setStroke(dp(1), accentColor)
             }
             isClickable = true
             isFocusable = true
@@ -470,7 +475,7 @@ class MainActivity : Activity() {
             text = "⟳    ESCANEAR"
             textSize = 15f
             gravity = Gravity.CENTER
-            setTextColor(Color.rgb(255, 75, 125))
+            setTextColor(accentColor)
             background = GradientDrawable().apply {
                 setColor(Color.TRANSPARENT)
                 cornerRadius = dp(15).toFloat()
@@ -1454,7 +1459,7 @@ class MainActivity : Activity() {
                 setPadding(dp(5), dp(5), dp(5), dp(7))
                 background = GradientDrawable().apply {
                     setColor(Color.rgb(13, 13, 17))
-                    setStroke(dp(1), Color.rgb(48, 43, 58))
+                    setStroke(dp(1), Color.argb(110, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
                     cornerRadius = dp(18).toFloat()
                 }
                 clipToOutline = true
@@ -1484,7 +1489,7 @@ class MainActivity : Activity() {
                 setPadding(dp(13), dp(13), dp(11), dp(13))
                 background = GradientDrawable().apply {
                     shape = GradientDrawable.OVAL
-                    setColor(Color.rgb(116, 58, 145))
+                    setColor(accentColor)
                     setStroke(dp(1), Color.argb(65, 255, 255, 255))
                 }
                 contentDescription = "Reproducir carpeta $name"
@@ -1818,8 +1823,8 @@ class MainActivity : Activity() {
     private fun animatePlayerButton(view: View) {
         val originalBackground = view.background
         val glow = GradientDrawable().apply {
-            setColor(Color.argb(115, 183, 255, 60))
-            setStroke(dp(1), Color.argb(210, 183, 255, 60))
+            setColor(Color.argb(115, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+            setStroke(dp(1), Color.argb(210, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
             cornerRadius = dp(9).toFloat()
         }
         view.background = glow
@@ -2055,14 +2060,16 @@ class MainActivity : Activity() {
         }
         val selectedTheme = settingsPrefs.getInt("visual_theme", 0).coerceIn(0, 3)
         themeLabels.forEachIndexed { index, label ->
-            themeGroup.addView(android.widget.RadioButton(this).apply {
+            val option = android.widget.RadioButton(this).apply {
+                id = android.view.View.generateViewId()
                 text = label
                 tag = index
                 setTextColor(Color.WHITE)
-                isChecked = index == selectedTheme
                 buttonTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
                 setPadding(dp(4), dp(5), dp(4), dp(5))
-            })
+            }
+            themeGroup.addView(option)
+            if (index == selectedTheme) themeGroup.check(option.id)
         }
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
