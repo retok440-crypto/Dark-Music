@@ -1040,7 +1040,7 @@ class MainActivity : Activity() {
         }
 
         fun setTheme(theme: Int) {
-            visualTheme = theme.coerceIn(0, 3)
+            visualTheme = theme.coerceIn(0, 4)
             if (visualTheme == 0) stop() else start()
             invalidateSelf()
         }
@@ -1105,33 +1105,79 @@ class MainActivity : Activity() {
                     canvas.drawCircle(cx, cy, glowRadius, paint)
                 }
                 3 -> {
-                    // Aurora marcada: cintas diagonales amplias, brillantes y con pulso de audio.
-                    for (layer in 0..4) {
-                        val bandWidth = width * (0.38f + audioLevel * 0.18f)
-                        val travel = width + bandWidth * 2f
-                        val speed = 1.05f + layer * 0.16f + audioLevel * 0.75f
-                        val offset = ((phase * speed * width * 0.42f + layer * width * 0.29f) % travel) - bandWidth
-                        val glow = blend(baseColor, Color.WHITE, 0.48f + audioLevel * 0.34f)
-                        val bright = Color.argb(220, Color.red(glow), Color.green(glow), Color.blue(glow))
-                        paint.shader = LinearGradient(
-                            offset, height.toFloat(), offset + bandWidth, 0f,
-                            intArrayOf(Color.TRANSPARENT, bright, bright, Color.TRANSPARENT),
-                            floatArrayOf(0f, 0.38f, 0.62f, 1f), Shader.TileMode.CLAMP
+                    // Aurora boreal: cintas curvas y translúcidas; nunca dibuja una banda blanca plana.
+                    val colors = intArrayOf(
+                        Color.rgb(34, 224, 174),
+                        Color.rgb(42, 170, 238),
+                        Color.rgb(132, 104, 244),
+                        Color.rgb(54, 222, 204)
+                    )
+                    for (layer in 0..3) {
+                        val centerY = height * (0.30f + layer * 0.17f)
+                        val amplitude = height * (0.075f + audioLevel * 0.045f)
+                        val thickness = height * (0.12f + audioLevel * 0.035f)
+                        val drift = phase * (0.30f + layer * 0.055f)
+                        val color = blend(colors[layer], baseColor, 0.18f)
+                        val alpha = (72 + audioLevel * 42f).toInt().coerceIn(65, 125)
+                        path.reset()
+                        path.moveTo(-width * 0.08f, centerY)
+                        path.cubicTo(
+                            width * 0.22f, centerY - amplitude * (1.1f + kotlin.math.sin(drift) * 0.25f),
+                            width * 0.58f, centerY + amplitude * (1.25f + kotlin.math.cos(drift * 0.8f) * 0.2f),
+                            width * 1.08f, centerY - amplitude * 0.25f
                         )
-                        paint.alpha = (105 + layer * 10 + audioLevel * 45).toInt().coerceIn(0, 190)
-                        canvas.drawRect(0f, 0f, width, height, paint)
+                        path.lineTo(width * 1.08f, centerY + thickness)
+                        path.cubicTo(
+                            width * 0.62f, centerY + thickness + amplitude * 1.1f,
+                            width * 0.26f, centerY + thickness - amplitude * 0.75f,
+                            -width * 0.08f, centerY + thickness
+                        )
+                        path.close()
+                        paint.style = Paint.Style.FILL
+                        paint.shader = LinearGradient(
+                            0f, centerY - thickness, width * 0.72f, centerY + thickness,
+                            intArrayOf(
+                                Color.argb(0, Color.red(color), Color.green(color), Color.blue(color)),
+                                Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color)),
+                                Color.argb((alpha * 0.72f).toInt(), Color.red(colors[(layer + 1) % colors.size]), Color.green(colors[(layer + 1) % colors.size]), Color.blue(colors[(layer + 1) % colors.size])),
+                                Color.argb(0, Color.red(color), Color.green(color), Color.blue(color))
+                            ), null, Shader.TileMode.CLAMP
+                        )
+                        canvas.drawPath(path, paint)
                         paint.shader = null
                     }
-                    // Halo inferior que sube y baja con los graves.
-                    val glowColor = blend(baseColor, Color.WHITE, 0.36f + audioLevel * 0.42f)
+                    // Resplandor ambiental tenue en la zona inferior.
+                    val haze = blend(colors[0], baseColor, 0.42f)
                     paint.shader = LinearGradient(
-                        0f, height * 0.55f, 0f, height,
-                        intArrayOf(Color.TRANSPARENT, Color.argb(115, Color.red(glowColor), Color.green(glowColor), Color.blue(glowColor))),
+                        0f, height * 0.48f, 0f, height,
+                        intArrayOf(Color.TRANSPARENT, Color.argb(38, Color.red(haze), Color.green(haze), Color.blue(haze))),
                         null, Shader.TileMode.CLAMP
                     )
-                    paint.alpha = (75 + audioLevel * 55).toInt()
-                    canvas.drawRect(0f, height * 0.45f, width, height, paint)
+                    canvas.drawRect(0f, height * 0.48f, width, height, paint)
                     paint.shader = null
+                }
+                4 -> {
+                    // Nebulosa cósmica: nubes de color y estrellas con deriva lenta.
+                    val colors = intArrayOf(Color.rgb(95, 90, 235), Color.rgb(25, 190, 220), Color.rgb(222, 75, 165))
+                    for (i in colors.indices) {
+                        val cx = width * (0.18f + i * 0.34f) + kotlin.math.sin(phase * 0.32f + i) * width * 0.07f
+                        val cy = height * (0.30f + (i % 2) * 0.34f) + kotlin.math.cos(phase * 0.25f + i) * height * 0.06f
+                        val radius = width * (0.34f + audioLevel * 0.05f)
+                        paint.shader = RadialGradient(
+                            cx, cy, radius,
+                            intArrayOf(Color.argb(68, Color.red(colors[i]), Color.green(colors[i]), Color.blue(colors[i])), Color.argb(0, Color.red(colors[i]), Color.green(colors[i]), Color.blue(colors[i]))),
+                            null, Shader.TileMode.CLAMP
+                        )
+                        canvas.drawCircle(cx, cy, radius, paint)
+                        paint.shader = null
+                    }
+                    for (i in 0..34) {
+                        val x = ((i * 73f + phase * (5f + i % 4)) % width)
+                        val y = ((i * 47f + (i % 5) * 19f) % height)
+                        val twinkle = (0.35f + 0.45f * (0.5f + 0.5f * kotlin.math.sin(phase * 1.7f + i))).coerceIn(0.2f, 0.85f)
+                        paint.color = Color.argb((twinkle * 190).toInt(), 220, 232, 255)
+                        canvas.drawCircle(x, y, dp(0.7f + (i % 3) * 0.35f), paint)
+                    }
                 }
             }
             paint.alpha = 255
@@ -2174,12 +2220,13 @@ class MainActivity : Activity() {
             "Color de carátula (sin movimiento)",
             "Olas animadas",
             "Gota central expansiva",
-            "Aurora rítmica"
+            "Aurora boreal",
+            "Nebulosa cósmica"
         )
         val themeGroup = android.widget.RadioGroup(this).apply {
             orientation = android.widget.RadioGroup.VERTICAL
         }
-        val selectedTheme = settingsPrefs.getInt("visual_theme", 0).coerceIn(0, 3)
+        val selectedTheme = settingsPrefs.getInt("visual_theme", 0).coerceIn(0, 4)
         themeLabels.forEachIndexed { index, label ->
             val option = android.widget.RadioButton(this).apply {
                 id = android.view.View.generateViewId()
