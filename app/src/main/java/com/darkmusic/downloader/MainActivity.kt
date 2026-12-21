@@ -16,6 +16,7 @@ import android.graphics.Canvas
 import android.graphics.Paint
 import android.graphics.Path
 import android.graphics.LinearGradient
+import android.graphics.RadialGradient
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
@@ -1176,7 +1177,7 @@ class MainActivity : Activity() {
                         val y = ((i * 47f + (i % 5) * 19f) % height)
                         val twinkle = (0.35f + 0.45f * (0.5f + 0.5f * kotlin.math.sin(phase * 1.7f + i))).coerceIn(0.2f, 0.85f)
                         paint.color = Color.argb((twinkle * 190).toInt(), 220, 232, 255)
-                        canvas.drawCircle(x, y, dp(0.7f + (i % 3) * 0.35f), paint)
+                        canvas.drawCircle(x, y, dp(1) * (0.7f + (i % 3) * 0.35f), paint)
                     }
                 }
             }
@@ -1308,34 +1309,125 @@ class MainActivity : Activity() {
             status.text = "Pega primero un enlace."
             return
         }
-        val choices = arrayOf("Descargar MP3 (audio con carátula)", "Descargar vídeo")
-        android.app.AlertDialog.Builder(this)
-            .setTitle("¿Qué deseas descargar?")
-            .setItems(choices) { _, which ->
-                pendingDownloadFormat = if (which == 1) "video" else "mp3"
-                showDownloadDestinationDialog()
-            }
+        val panel = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(12), dp(18), dp(8))
+            setBackgroundColor(Color.rgb(13, 15, 22))
+        }
+        panel.addView(TextView(this).apply {
+            text = "ELIGE EL FORMATO"
+            textSize = 11f; letterSpacing = 0.12f
+            setTextColor(Color.LTGRAY)
+            setPadding(dp(2), 0, 0, dp(10))
+        })
+        val dialog = android.app.AlertDialog.Builder(this)
+            .setTitle("Nueva descarga")
+            .setView(panel)
             .setNegativeButton("Cancelar", null)
-            .show()
+            .create()
+        fun optionCard(icon: String, title: String, subtitle: String, onClick: () -> Unit): View {
+            val card = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(14), dp(13), dp(14), dp(13))
+                background = GradientDrawable().apply {
+                    setColor(Color.rgb(25, 28, 39))
+                    cornerRadius = dp(16).toFloat()
+                    setStroke(dp(1), Color.argb(95, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                }
+                isClickable = true
+                isFocusable = true
+                setOnClickListener { onClick() }
+            }
+            val iconView = TextView(this).apply {
+                text = icon; textSize = 25f; gravity = Gravity.CENTER
+                setTextColor(accentColor)
+                background = GradientDrawable().apply {
+                    shape = GradientDrawable.OVAL
+                    setColor(Color.argb(34, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+                }
+            }
+            card.addView(iconView, LinearLayout.LayoutParams(dp(52), dp(52)))
+            val labels = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(13), 0, 0, 0)
+                addView(TextView(this@MainActivity).apply {
+                    text = title; textSize = 16f
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    setTextColor(Color.WHITE)
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = subtitle; textSize = 12f
+                    setTextColor(Color.LTGRAY); setPadding(0, dp(3), 0, 0)
+                })
+            }
+            card.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+            card.addView(TextView(this).apply {
+                text = "›"; textSize = 27f; setTextColor(accentColor)
+            })
+            return card
+        }
+        panel.addView(optionCard("♫", "Audio MP3", "Solo música · carátula y metadatos",) {
+            pendingDownloadFormat = "mp3"
+            dialog.dismiss()
+            showDownloadDestinationDialog()
+        }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+        panel.addView(optionCard("▶", "Vídeo", "Descarga el vídeo con la mejor calidad disponible") {
+            pendingDownloadFormat = "video"
+            dialog.dismiss()
+            showDownloadDestinationDialog()
+        }, LinearLayout.LayoutParams(-1, -2))
+        dialog.show()
     }
 
     private fun showDownloadDestinationDialog() {
         val saved = settingsPrefs.getString("last_download_folder", null)
         val label = saved?.let { runCatching { folderDisplayName(Uri.parse(it)) }.getOrDefault("Carpeta guardada") }
             ?: "Música/DARK MUSIC"
-        val content = LinearLayout(this).apply {
+        val panel = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(20), dp(14), dp(20), dp(8))
-            addView(TextView(this@MainActivity).apply {
-                text = "Última ubicación: $label"
-                textSize = 14f; setTextColor(Color.LTGRAY)
-            })
+            setPadding(dp(18), dp(10), dp(18), dp(8))
+            setBackgroundColor(Color.rgb(13, 15, 22))
         }
+        panel.addView(TextView(this).apply {
+            text = "DESTINO DEL ARCHIVO"
+            textSize = 11f; letterSpacing = 0.12f
+            setTextColor(Color.LTGRAY)
+            setPadding(dp(2), 0, 0, dp(9))
+        })
+        val locationCard = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(13), dp(12), dp(13), dp(12))
+            background = GradientDrawable().apply {
+                setColor(Color.rgb(25, 28, 39))
+                cornerRadius = dp(14).toFloat()
+                setStroke(dp(1), Color.argb(90, Color.red(accentColor), Color.green(accentColor), Color.blue(accentColor)))
+            }
+            addView(TextView(this@MainActivity).apply {
+                text = "▣"; textSize = 24f; setTextColor(accentColor)
+            })
+            addView(LinearLayout(this@MainActivity).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(12), 0, 0, 0)
+                addView(TextView(this@MainActivity).apply {
+                    text = if (saved == null) "UBICACIÓN PREDETERMINADA" else "ÚLTIMA UBICACIÓN"
+                    textSize = 10f; letterSpacing = 0.06f; setTextColor(Color.LTGRAY)
+                })
+                addView(TextView(this@MainActivity).apply {
+                    text = label; textSize = 14f; setTextColor(Color.WHITE)
+                    setTypeface(null, android.graphics.Typeface.BOLD)
+                    maxLines = 2; ellipsize = android.text.TextUtils.TruncateAt.END
+                    setPadding(0, dp(4), 0, 0)
+                })
+            }, LinearLayout.LayoutParams(0, -2, 1f))
+        }
+        panel.addView(locationCard, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(12) })
         val dialog = android.app.AlertDialog.Builder(this)
-            .setTitle("Destino de descarga")
-            .setView(content)
-            .setPositiveButton("Usar última ubicación", null)
-            .setNeutralButton("Cambiar ubicación", null)
+            .setTitle("Guardar descarga")
+            .setView(panel)
+            .setPositiveButton(if (saved == null) "Guardar aquí" else "Usar esta ubicación", null)
+            .setNeutralButton("Cambiar carpeta", null)
             .setNegativeButton("Cancelar", null)
             .create()
         dialog.setOnShowListener {
