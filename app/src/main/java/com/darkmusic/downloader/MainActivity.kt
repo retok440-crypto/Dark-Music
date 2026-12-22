@@ -1164,8 +1164,8 @@ class MainActivity : Activity() {
                         val cx = width * (0.18f + i * 0.34f) + kotlin.math.sin(phase * 0.32f + i) * width * 0.07f
                         val cy = height * (0.30f + (i % 2) * 0.34f) + kotlin.math.cos(phase * 0.25f + i) * height * 0.06f
                         val radius = width * (0.34f + audioLevel * 0.05f)
-                        paint.shader = RadialGradient(
-                            cx, cy, radius,
+                        paint.shader = android.graphics.RadialGradient(
+                            cx.toFloat(), cy.toFloat(), radius.toFloat(),
                             intArrayOf(Color.argb(68, Color.red(colors[i]), Color.green(colors[i]), Color.blue(colors[i])), Color.argb(0, Color.red(colors[i]), Color.green(colors[i]), Color.blue(colors[i]))),
                             null, Shader.TileMode.CLAMP
                         )
@@ -1177,7 +1177,7 @@ class MainActivity : Activity() {
                         val y = ((i * 47f + (i % 5) * 19f) % height)
                         val twinkle = (0.35f + 0.45f * (0.5f + 0.5f * kotlin.math.sin(phase * 1.7f + i))).coerceIn(0.2f, 0.85f)
                         paint.color = Color.argb((twinkle * 190).toInt(), 220, 232, 255)
-                        canvas.drawCircle(x, y, dp(1) * (0.7f + (i % 3) * 0.35f), paint)
+                        canvas.drawCircle(x.toFloat(), y.toFloat(), dp(1).toFloat() * (0.7f + (i % 3) * 0.35f), paint)
                     }
                 }
             }
