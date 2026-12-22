@@ -30,7 +30,7 @@ def download_audio(url, output_dir):
             try: os.remove(path)
             except OSError: pass
     opts = {
-        "format": "bestaudio/best",
+        "format": "bestaudio[ext=m4a]/bestaudio[ext=webm]/best[ext=mp4]/best",
         "outtmpl": os.path.join(output_dir, "source.%(ext)s"),
         "noplaylist": True,
         "quiet": True,
@@ -64,8 +64,7 @@ def download_video(url, output_dir):
             except OSError:
                 pass
     opts = {
-        "format": "bv*+ba/b",
-        "merge_output_format": "mp4",
+        "format": "best[ext=mp4]/best",
         "outtmpl": os.path.join(output_dir, "%(title).80s.%(ext)s"),
         "noplaylist": True,
         "quiet": True,
