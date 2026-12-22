@@ -1453,27 +1453,44 @@ class MainActivity : Activity() {
         progress.isIndeterminate = true
         status.text = if (format == "video") "Descargando vídeo..." else "Descargando audio y carátula..."
         Thread {
+            var workDir: File? = null
             try {
                 val outDir = File(getExternalFilesDir(Environment.DIRECTORY_MUSIC), "DARK MUSIC")
                 if (!outDir.exists() && !outDir.mkdirs()) error("No se pudo crear la carpeta temporal.")
                 val module = Python.getInstance().getModule("downloader")
                 if (format == "video") {
                     val data = JSONObject(module.callAttr("download_video", url, outDir.absolutePath).toString())
+                    workDir = File(data.optString("workdir", ""))
                     val source = File(data.getString("video"))
                     if (!source.exists() || source.length() == 0L) error("No se encontró el vídeo descargado.")
                     val title = data.optString("title", "Video")
                     val ext = data.optString("ext", source.extension.ifBlank { "mp4" }).lowercase()
                     val safeName = title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().take(70).ifEmpty { "Video" }
-                    val mime = when (ext) { "webm" -> "video/webm"; "mkv" -> "video/x-matroska"; else -> "video/mp4" }
-                    publishDownloadedFile(source, "$safeName.$ext", mime, destinationUri, true)
-                    source.delete()
+                    val mp4 = if (ext == "mp4") source else {
+                        val converted = File(cacheDir, "$safeName-${System.currentTimeMillis()}.mp4")
+                        val command = "-y -i ${quote(source.absolutePath)} -map 0:v:0 -map 0:a:0? -c:v libx264 -preset ultrafast -crf 23 -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart ${quote(converted.absolutePath)}"
+                        runOnUiThread { status.text = "Convirtiendo vídeo a MP4..." }
+                        val latch = CountDownLatch(1)
+                        var success = false
+                        FFmpegKit.executeAsync(command) { session ->
+                            success = ReturnCode.isSuccess(session.returnCode); latch.countDown()
+                        }
+                        if (!latch.await(20, TimeUnit.MINUTES) || !success || !converted.exists() || converted.length() == 0L) {
+                            throw RuntimeException("No se pudo convertir el vídeo a MP4.")
+                        }
+                        converted
+                    }
+                    publishDownloadedFile(mp4, "$safeName.mp4", "video/mp4", destinationUri, true)
+                    if (mp4 != source) mp4.delete()
+                    workDir?.deleteRecursively()
                     runOnUiThread {
                         progress.isIndeterminate = false; progress.progress = 100
-                        status.text = "¡Vídeo guardado! $safeName.$ext"
+                        status.text = "¡Vídeo MP4 guardado! $safeName.mp4"
                         downloadButton.isEnabled = true
                     }
                 } else {
                     val data = JSONObject(module.callAttr("download_audio", url, outDir.absolutePath).toString())
+                    workDir = File(data.optString("workdir", ""))
                     val audio = data.getString("audio")
                     val thumb = data.optString("thumbnail", "")
                     val title = data.optString("title", "Audio")
@@ -1501,6 +1518,7 @@ class MainActivity : Activity() {
                     }
                     publishDownloadedFile(output, "$safeName.mp3", "audio/mpeg", destinationUri, false)
                     output.delete()
+                    workDir?.deleteRecursively()
                     runOnUiThread {
                         progress.isIndeterminate = false; progress.progress = 100
                         status.text = "¡MP3 guardado! $safeName.mp3"
@@ -1509,6 +1527,7 @@ class MainActivity : Activity() {
                     }
                 }
             } catch (e: Exception) {
+                workDir?.deleteRecursively()
                 runOnUiThread {
                     status.text = "Error: " + (e.message ?: "No se pudo completar la descarga.")
                     downloadButton.isEnabled = true
