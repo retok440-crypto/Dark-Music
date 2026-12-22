@@ -1,5 +1,30 @@
-import json, os
+import json
+import os
+import tempfile
 import yt_dlp
+
+
+def _new_job_dir(output_dir, prefix):
+    os.makedirs(output_dir, exist_ok=True)
+    return tempfile.mkdtemp(prefix=prefix, dir=output_dir)
+
+
+def _downloaded_file(info, job_dir, image_exts=()):
+    requested = info.get("requested_downloads") or []
+    candidates = [item.get("filepath") for item in requested if item.get("filepath")]
+    candidates.extend(
+        os.path.join(job_dir, name)
+        for name in os.listdir(job_dir)
+        if os.path.isfile(os.path.join(job_dir, name))
+    )
+    for path in candidates:
+        if not os.path.isfile(path):
+            continue
+        if image_exts and os.path.splitext(path)[1].lower() in image_exts:
+            continue
+        if os.path.getsize(path) > 0:
+            return path
+    return None
 
 
 def preview_video(url):
@@ -22,16 +47,13 @@ def preview_video(url):
         "thumbnail": thumbnail,
     }, ensure_ascii=False)
 
+
 def download_audio(url, output_dir):
-    os.makedirs(output_dir, exist_ok=True)
-    for name in os.listdir(output_dir):
-        path = os.path.join(output_dir, name)
-        if os.path.isfile(path):
-            try: os.remove(path)
-            except OSError: pass
+    job_dir = _new_job_dir(output_dir, "audio_")
     opts = {
-        "format": "bestaudio[ext=m4a]/bestaudio[ext=webm]/best[ext=mp4]/best",
-        "outtmpl": os.path.join(output_dir, "source.%(ext)s"),
+        # Select one already-muxed stream; FFmpegKit performs MP3 conversion in Android.
+        "format": "bestaudio/best",
+        "outtmpl": os.path.join(job_dir, "source.%(ext)s"),
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
@@ -40,32 +62,30 @@ def download_audio(url, output_dir):
     }
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=True)
-    files = [os.path.join(output_dir, n) for n in os.listdir(output_dir)]
     image_exts = (".jpg", ".jpeg", ".png", ".webp", ".avif")
-    thumb = next((p for p in files if p.lower().endswith(image_exts)), None)
-    audio = next((p for p in files if os.path.isfile(p) and p != thumb), None)
+    thumb = next(
+        (os.path.join(job_dir, name) for name in os.listdir(job_dir)
+         if name.lower().endswith(image_exts) and os.path.isfile(os.path.join(job_dir, name))),
+        None
+    )
+    audio = _downloaded_file(info, job_dir, image_exts)
     if not audio:
-        raise RuntimeError("No se encontró el audio descargado.")
+        raise RuntimeError("YouTube no entregó un archivo de audio descargable.")
     return json.dumps({
         "audio": audio,
         "thumbnail": thumb or "",
         "title": info.get("title") or "Audio",
-        "artist": info.get("artist") or info.get("uploader") or ""
+        "artist": info.get("artist") or info.get("uploader") or "",
+        "workdir": job_dir
     }, ensure_ascii=False)
 
 
 def download_video(url, output_dir):
-    os.makedirs(output_dir, exist_ok=True)
-    for name in os.listdir(output_dir):
-        path = os.path.join(output_dir, name)
-        if os.path.isfile(path):
-            try:
-                os.remove(path)
-            except OSError:
-                pass
+    job_dir = _new_job_dir(output_dir, "video_")
     opts = {
-        "format": "best[ext=mp4]/best",
-        "outtmpl": os.path.join(output_dir, "%(title).80s.%(ext)s"),
+        # 'best' is a single file containing video+audio; no external FFmpeg merge.
+        "format": "best",
+        "outtmpl": os.path.join(job_dir, "video.%(ext)s"),
         "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
@@ -73,29 +93,12 @@ def download_video(url, output_dir):
     }
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=True)
-        candidates = []
-        for item in info.get("requested_downloads") or []:
-            candidate = item.get("filepath")
-            if candidate:
-                candidates.append(candidate)
-        prepared = info.get("_filename")
-        if prepared:
-            candidates.append(prepared)
-        candidates.extend(
-            os.path.join(output_dir, name)
-            for name in os.listdir(output_dir)
-            if os.path.isfile(os.path.join(output_dir, name))
-        )
-        video_path = next(
-            (path for path in candidates if os.path.isfile(path) and
-             os.path.splitext(path)[1].lower() in (".mp4", ".mkv", ".webm", ".mov")),
-            None
-        )
-        if not video_path:
-            raise RuntimeError("No se encontró el vídeo final descargado.")
-        extension = os.path.splitext(video_path)[1].lower().lstrip(".") or "mp4"
-        return json.dumps({
-            "video": video_path,
-            "title": info.get("title") or "Video",
-            "ext": extension
-        }, ensure_ascii=False)
+    video_path = _downloaded_file(info, job_dir)
+    if not video_path:
+        raise RuntimeError("YouTube no entregó un archivo de vídeo con sonido.")
+    return json.dumps({
+        "video": video_path,
+        "title": info.get("title") or "Video",
+        "ext": os.path.splitext(video_path)[1].lower().lstrip(".") or "bin",
+        "workdir": job_dir
+    }, ensure_ascii=False)
