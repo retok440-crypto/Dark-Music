@@ -1489,7 +1489,7 @@ class MainActivity : Activity() {
                     val mp4 = File(cacheDir, "$safeName-${System.currentTimeMillis()}.mp4")
                     val command = "-y -i ${quote(source.absolutePath)} -i ${quote(audioSource.absolutePath)} -map 0:v:0 -map 1:a:0 -c:v libx264 -preset ultrafast -crf 23 -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart ${quote(mp4.absolutePath)}"
                     runOnUiThread { status.text = "Uniendo vídeo y audio en MP4..." }
-                    val latch = new CountDownLatch(1)
+                    val latch = CountDownLatch(1)
                     var success = false
                     FFmpegKit.executeAsync(command) { session ->
                         success = ReturnCode.isSuccess(session.returnCode); latch.countDown()
