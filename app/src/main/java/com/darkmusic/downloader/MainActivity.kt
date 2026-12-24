@@ -1,6 +1,8 @@
 package com.darkmusic.downloader
 
 import android.app.Activity
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -53,6 +55,14 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.Executors
 
 class MainActivity : Activity() {
+    companion object {
+        private const val ACTION_MEDIA_PLAY = "com.darkmusic.downloader.MEDIA_PLAY"
+        private const val ACTION_MEDIA_PAUSE = "com.darkmusic.downloader.MEDIA_PAUSE"
+        private const val ACTION_MEDIA_NEXT = "com.darkmusic.downloader.MEDIA_NEXT"
+        private const val ACTION_MEDIA_PREVIOUS = "com.darkmusic.downloader.MEDIA_PREVIOUS"
+        @Volatile var activeMediaSession: MediaSession? = null
+            private set
+    }
     private lateinit var urlInput: EditText
     private lateinit var status: TextView
     private lateinit var progress: ProgressBar
@@ -600,13 +610,6 @@ class MainActivity : Activity() {
         }
     }
 
-    companion object {
-        private const val ACTION_MEDIA_PLAY = "com.darkmusic.downloader.MEDIA_PLAY"
-        private const val ACTION_MEDIA_PAUSE = "com.darkmusic.downloader.MEDIA_PAUSE"
-        private const val ACTION_MEDIA_NEXT = "com.darkmusic.downloader.MEDIA_NEXT"
-        private const val ACTION_MEDIA_PREVIOUS = "com.darkmusic.downloader.MEDIA_PREVIOUS"
-    }
-
     private fun initializeMediaSession() {
         mediaSession = MediaSession(this, "DARK MUSIC").apply {
             setCallback(object : MediaSession.Callback() {
@@ -618,6 +621,7 @@ class MainActivity : Activity() {
             setFlags(MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS)
             isActive = true
         }
+        activeMediaSession = mediaSession
         if (Build.VERSION.SDK_INT >= 26) {
             val manager = getSystemService(NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(NotificationChannel(
@@ -627,9 +631,8 @@ class MainActivity : Activity() {
     }
 
     private fun mediaAction(label: String, icon: Int, action: String, requestCode: Int): Notification.Action {
-        val intent = Intent(this, MainActivity::class.java).setAction(action)
-            .addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        val pending = PendingIntent.getActivity(this, requestCode, intent,
+        val intent = Intent(this, MediaNotificationReceiver::class.java).setAction(action)
+        val pending = PendingIntent.getBroadcast(this, requestCode, intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         return Notification.Action.Builder(icon, label, pending).build()
     }
@@ -2579,6 +2582,7 @@ class MainActivity : Activity() {
         equalizer = null
         mediaSession?.release()
         mediaSession = null
+        activeMediaSession = null
         (getSystemService(NOTIFICATION_SERVICE) as NotificationManager).cancel(notificationId)
         titleScrollAnimator?.cancel()
         releaseAudioVisualizer()
@@ -2634,4 +2638,16 @@ class MainActivity : Activity() {
     }
 
     private fun quote(value: String): String = "'" + value.replace("'", "'\\''") + "'"
+}
+
+class MediaNotificationReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val controls = MainActivity.activeMediaSession?.controller?.transportControls ?: return
+        when (intent.action) {
+            "com.darkmusic.downloader.MEDIA_PLAY" -> controls.play()
+            "com.darkmusic.downloader.MEDIA_PAUSE" -> controls.pause()
+            "com.darkmusic.downloader.MEDIA_NEXT" -> controls.skipToNext()
+            "com.darkmusic.downloader.MEDIA_PREVIOUS" -> controls.skipToPrevious()
+        }
+    }
 }
