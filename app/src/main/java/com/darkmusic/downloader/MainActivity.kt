@@ -1492,7 +1492,7 @@ class MainActivity : Activity() {
                     val safeName = title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().take(70).ifEmpty { "Video" }
                     if (!audioSource.exists() || audioSource.length() == 0L) error("No se encontró la pista de audio.")
                     val mp4 = File(cacheDir, "$safeName-${System.currentTimeMillis()}.mp4")
-                    val command = "-y -i ${quote(source.absolutePath)} -i ${quote(audioSource.absolutePath)} -map 0:v:0 -map 1:a:0 -c:v libx264 -preset ultrafast -crf 23 -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart ${quote(mp4.absolutePath)}"
+                    val command = "-y -i ${quote(source.absolutePath)} -i ${quote(audioSource.absolutePath)} -map 0:v:0 -map 1:a:0 -c:v copy -c:a aac -b:a 160k -ac 2 -movflags +faststart ${quote(mp4.absolutePath)}"
                     runOnUiThread { status.text = "Uniendo vídeo y audio en MP4..." }
                     val latch = CountDownLatch(1)
                     var success = false
