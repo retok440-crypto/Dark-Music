@@ -103,23 +103,29 @@ def download_audio(url, output_dir):
     }, ensure_ascii=False)
 
 
-def download_video(url, output_dir):
+def download_video(url, output_dir, quality="720p"):
     job_dir = _new_job_dir(output_dir, "video_")
-    opts = {
-        "format": "best",
+    height = {"360p": 360, "480p": 480, "720p": 720, "1080p": 1080}.get(quality)
+    limit = f"[height<={height}]" if height else ""
+    video_opts = {
+        "format": f"bestvideo{limit}[ext=mp4]/bestvideo{limit}",
         "outtmpl": os.path.join(job_dir, "video.%(ext)s"),
-        "noplaylist": True,
-        "quiet": True,
-        "no_warnings": True,
-        "overwrites": True,
+        "noplaylist": True, "quiet": True, "no_warnings": True, "overwrites": True,
     }
-    info = _download_with_fallbacks(url, opts)
-    video_path = _downloaded_file(info, job_dir)
-    if not video_path:
-        raise RuntimeError("YouTube no entregó un archivo de vídeo con sonido.")
+    audio_opts = {
+        "format": "bestaudio[ext=m4a]/bestaudio",
+        "outtmpl": os.path.join(job_dir, "audio.%(ext)s"),
+        "noplaylist": True, "quiet": True, "no_warnings": True, "overwrites": True,
+    }
+    video_info = _download_with_fallbacks(url, video_opts)
+    audio_info = _download_with_fallbacks(url, audio_opts)
+    video_path = _downloaded_file(video_info, job_dir)
+    audio_path = _downloaded_file(audio_info, job_dir)
+    if not video_path or not audio_path or video_path == audio_path:
+        raise RuntimeError("YouTube no entregó las pistas de vídeo y audio.")
     return json.dumps({
-        "video": video_path,
-        "title": info.get("title") or "Video",
+        "video": video_path, "audio": audio_path,
+        "title": video_info.get("title") or "Video",
         "ext": os.path.splitext(video_path)[1].lower().lstrip(".") or "bin",
         "workdir": job_dir
     }, ensure_ascii=False)
