@@ -32,6 +32,9 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.media.MediaPlayer
+import android.widget.VideoView
+import android.widget.MediaController
+import android.content.pm.PackageManager
 import android.media.audiofx.Equalizer
 import android.media.audiofx.Visualizer
 import android.media.session.MediaSession
@@ -79,6 +82,12 @@ class MainActivity : Activity() {
     private lateinit var playerTab: ImageView
     private lateinit var explorerTab: ImageView
     private lateinit var libraryTab: ImageView
+    private lateinit var videosTab: ImageView
+    private lateinit var videosPage: LinearLayout
+    private var videoFolderOpen: String? = null
+    private data class LocalVideo(val uri: Uri, val name: String, val folder: String, val durationMs: Long, val width: Int, val height: Int)
+    private val localVideos = mutableListOf<LocalVideo>()
+    private val videoMetaExecutor = Executors.newSingleThreadExecutor()
     private lateinit var libraryPage: LinearLayout
     private lateinit var libraryPageContent: LinearLayout
     private lateinit var explorerFolders: LinearLayout
@@ -534,6 +543,18 @@ class MainActivity : Activity() {
             addView(libraryScroll, LinearLayout.LayoutParams(-1, 0, 1f))
         }
 
+        videosPage = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(18), dp(16), dp(18), dp(12))
+            setBackgroundColor(Color.rgb(9, 11, 15))
+        }
+        val videosScroll = ScrollView(this).apply { isFillViewport = true; addView(videosPage) }
+        val videosPageContainer = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(videosScroll, LinearLayout.LayoutParams(-1, 0, 1f))
+        }
+        renderVideoFolders()
+
         val bottom = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER
             setBackgroundColor(Color.rgb(12, 15, 20))
@@ -552,6 +573,7 @@ class MainActivity : Activity() {
         playerTab = createBottomTab(R.drawable.ic_nav_player, "Reproductor", 1)
         explorerTab = createBottomTab(R.drawable.ic_nav_explorer, "Explorador", 2)
         libraryTab = createBottomTab(R.drawable.ic_nav_library, "Biblioteca", 3)
+        videosTab = createBottomTab(R.drawable.ic_nav_videos, "Vídeos", 4)
         downloaderTab.setOnClickListener { showTab(0) }
         playerTab.setOnClickListener { showTab(1) }
         explorerTab.setOnClickListener { showTab(2) }
@@ -559,10 +581,12 @@ class MainActivity : Activity() {
         bottom.addView(playerTab, LinearLayout.LayoutParams(0, dp(58), 1f))
         bottom.addView(explorerTab, LinearLayout.LayoutParams(0, dp(58), 1f))
         bottom.addView(libraryTab, LinearLayout.LayoutParams(0, dp(58), 1f))
+        bottom.addView(videosTab, LinearLayout.LayoutParams(0, dp(58), 1f))
         pages.addView(downloaderPage, FrameLayout.LayoutParams(-1, -1))
         pages.addView(playerPage, FrameLayout.LayoutParams(-1, -1))
         pages.addView(explorerPageContainer, FrameLayout.LayoutParams(-1, -1))
         pages.addView(libraryPageContainer, FrameLayout.LayoutParams(-1, -1))
+        pages.addView(videosPageContainer, FrameLayout.LayoutParams(-1, -1))
         shell.addView(pages, LinearLayout.LayoutParams(-1, 0, 1f))
         shell.addView(bottom, LinearLayout.LayoutParams(-1, dp(58)))
         setContentView(shell)
@@ -797,7 +821,7 @@ class MainActivity : Activity() {
     }
 
     private fun showTab(selected: Int) {
-        if (selected !in 0..3) return
+        if (selected !in 0..4) return
         currentTabIndex = selected
         val content = findViewById<View>(android.R.id.content) as? FrameLayout ?: return
         val shell = content.getChildAt(0) as? LinearLayout ?: return
@@ -811,7 +835,215 @@ class MainActivity : Activity() {
         playerTab.imageTintList = android.content.res.ColorStateList.valueOf(if (selected == 1) active else inactive)
         explorerTab.imageTintList = android.content.res.ColorStateList.valueOf(if (selected == 2) active else inactive)
         libraryTab.imageTintList = android.content.res.ColorStateList.valueOf(if (selected == 3) active else inactive)
+        videosTab.imageTintList = android.content.res.ColorStateList.valueOf(if (selected == 4) active else inactive)
         if (selected == 3) renderLibraryPage()
+        if (selected == 4) requestVideoLibraryAccessAndScan()
+    }
+
+
+    private fun requestVideoLibraryAccessAndScan() {
+        val permission = if (Build.VERSION.SDK_INT >= 33) "android.permission.READ_MEDIA_VIDEO"
+            else "android.permission.READ_EXTERNAL_STORAGE"
+        if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(arrayOf(permission), 7401)
+        } else scanAllPhoneVideos()
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 7401) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) scanAllPhoneVideos()
+            else toast("Permite el acceso a vídeos para mostrar las carpetas del teléfono.")
+        }
+    }
+
+    private fun scanAllPhoneVideos() {
+        videosPage.removeAllViews()
+        videosPage.addView(TextView(this).apply {
+            text = "Buscando vídeos del teléfono…"; textSize = 15f; setTextColor(Color.LTGRAY)
+            gravity = Gravity.CENTER; setPadding(0, dp(28), 0, dp(28))
+        })
+        videoMetaExecutor.execute {
+            val found = mutableListOf<LocalVideo>()
+            val projection = arrayOf(MediaStore.Video.Media._ID, MediaStore.Video.Media.DISPLAY_NAME,
+                MediaStore.Video.Media.RELATIVE_PATH, MediaStore.Video.Media.DURATION,
+                MediaStore.Video.Media.WIDTH, MediaStore.Video.Media.HEIGHT)
+            try {
+                contentResolver.query(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, projection,
+                    null, null, MediaStore.Video.Media.DATE_ADDED + " DESC")?.use { cursor ->
+                    val idCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media._ID)
+                    val nameCol = cursor.getColumnIndexOrThrow(MediaStore.Video.Media.DISPLAY_NAME)
+                    val pathCol = cursor.getColumnIndex(MediaStore.Video.Media.RELATIVE_PATH)
+                    val durationCol = cursor.getColumnIndex(MediaStore.Video.Media.DURATION)
+                    val widthCol = cursor.getColumnIndex(MediaStore.Video.Media.WIDTH)
+                    val heightCol = cursor.getColumnIndex(MediaStore.Video.Media.HEIGHT)
+                    while (cursor.moveToNext()) {
+                        val id = cursor.getLong(idCol)
+                        val rawPath = if (pathCol >= 0) cursor.getString(pathCol).orEmpty() else ""
+                        val folder = rawPath.trimEnd('/').substringAfterLast('/').ifBlank { "Vídeos" }
+                        found.add(LocalVideo(
+                            ContentUris.withAppendedId(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, id),
+                            cursor.getString(nameCol) ?: "Vídeo",
+                            folder,
+                            if (durationCol >= 0) cursor.getLong(durationCol) else 0L,
+                            if (widthCol >= 0) cursor.getInt(widthCol) else 0,
+                            if (heightCol >= 0) cursor.getInt(heightCol) else 0
+                        ))
+                    }
+                }
+            } catch (_: SecurityException) { }
+            runOnUiThread {
+                if (isFinishing || isDestroyed || currentTabIndex != 4) return@runOnUiThread
+                localVideos.clear()
+                localVideos.addAll(found)
+                renderVideoFolders()
+            }
+        }
+    }
+
+    private fun renderVideoFolders() {
+        if (!::videosPage.isInitialized) return
+        videosPage.removeAllViews()
+        val header = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+        }
+        header.addView(TextView(this).apply {
+            text = if (videoFolderOpen == null) "ÁLBUM DE VÍDEOS" else videoFolderOpen!!
+            textSize = 19f; setTypeface(null, android.graphics.Typeface.BOLD)
+            setTextColor(accentColor); gravity = Gravity.CENTER_VERTICAL
+        }, LinearLayout.LayoutParams(0, dp(50), 1f))
+        if (videoFolderOpen != null) {
+            header.addView(TextView(this).apply {
+                text = "‹"; textSize = 30f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+                setPadding(dp(12), 0, dp(12), 0)
+                setOnClickListener { videoFolderOpen = null; renderVideoFolders() }
+            })
+        }
+        header.addView(TextView(this).apply {
+            text = "⟳"; textSize = 25f; setTextColor(Color.WHITE); gravity = Gravity.CENTER
+            setPadding(dp(10), 0, dp(6), 0); contentDescription = "Actualizar vídeos"
+            setOnClickListener { scanAllPhoneVideos() }
+        })
+        videosPage.addView(header)
+        videosPage.addView(View(this).apply { setBackgroundColor(Color.rgb(42, 45, 54)) },
+            LinearLayout.LayoutParams(-1, dp(1)))
+        if (localVideos.isEmpty()) {
+            videosPage.addView(TextView(this).apply {
+                text = "No se encontraron vídeos. Comprueba el permiso de acceso y actualiza."
+                textSize = 14f; setTextColor(Color.LTGRAY); gravity = Gravity.CENTER
+                setPadding(dp(12), dp(35), dp(12), dp(35))
+            })
+            return
+        }
+        if (videoFolderOpen == null) {
+            val grouped = localVideos.groupBy { it.folder }.toSortedMap(String.CASE_INSENSITIVE_ORDER)
+            videosPage.addView(TextView(this).apply {
+                text = "${grouped.size} carpetas · ${localVideos.size} vídeos"
+                textSize = 12f; setTextColor(Color.LTGRAY); setPadding(dp(4), dp(10), 0, dp(12))
+            })
+            grouped.forEach { (folder, items) ->
+                val card = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(12), dp(10), dp(12), dp(10))
+                    background = GradientDrawable().apply {
+                        setColor(Color.rgb(18, 21, 29)); cornerRadius = dp(14).toFloat()
+                        setStroke(dp(1), Color.rgb(43, 48, 60))
+                    }
+                    setOnClickListener { videoFolderOpen = folder; renderVideoFolders() }
+                }
+                val thumb = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setBackgroundColor(Color.rgb(34, 39, 50))
+                    setImageResource(android.R.drawable.ic_media_play)
+                }
+                card.addView(thumb, LinearLayout.LayoutParams(dp(88), dp(66)))
+                val labels = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
+                    addView(TextView(this@MainActivity).apply {
+                        text = folder; textSize = 15f; setTextColor(Color.WHITE)
+                        setTypeface(null, android.graphics.Typeface.BOLD); maxLines = 1
+                    })
+                    addView(TextView(this@MainActivity).apply {
+                        text = "${items.size} vídeos"; textSize = 12f; setTextColor(Color.LTGRAY)
+                    })
+                }
+                card.addView(labels, LinearLayout.LayoutParams(0, -2, 1f))
+                card.addView(TextView(this).apply {
+                    text = "›"; textSize = 26f; setTextColor(accentColor)
+                })
+                videosPage.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
+                loadVideoThumbnail(items.first().uri) { bitmap -> if (bitmap != null) thumb.setImageBitmap(bitmap) }
+            }
+        } else {
+            val items = localVideos.filter { it.folder == videoFolderOpen }
+            items.forEach { video ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(8), dp(8), dp(8), dp(8))
+                    setOnClickListener { playLocalVideo(video) }
+                }
+                val thumb = ImageView(this).apply {
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    setBackgroundColor(Color.rgb(30, 34, 43))
+                    setImageResource(android.R.drawable.ic_media_play)
+                }
+                row.addView(thumb, LinearLayout.LayoutParams(dp(112), dp(76)))
+                val info = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL; setPadding(dp(12), 0, 0, 0)
+                    addView(TextView(this@MainActivity).apply {
+                        text = video.name; textSize = 14f; setTextColor(Color.WHITE); maxLines = 2
+                        ellipsize = android.text.TextUtils.TruncateAt.END
+                    })
+                    val duration = video.durationMs / 1000
+                    addView(TextView(this@MainActivity).apply {
+                        text = "%d:%02d · %s".format(duration / 60, duration % 60,
+                            if (video.width > 0) "${video.width}×${video.height}" else "Vídeo")
+                        textSize = 12f; setTextColor(Color.LTGRAY); setPadding(0, dp(4), 0, 0)
+                    })
+                }
+                row.addView(info, LinearLayout.LayoutParams(0, -2, 1f))
+                videosPage.addView(row, LinearLayout.LayoutParams(-1, -2))
+                videosPage.addView(View(this).apply { setBackgroundColor(Color.rgb(35, 38, 46)) },
+                    LinearLayout.LayoutParams(-1, dp(1)))
+                loadVideoThumbnail(video.uri) { bitmap -> if (bitmap != null) thumb.setImageBitmap(bitmap) }
+            }
+        }
+    }
+
+    private fun loadVideoThumbnail(uri: Uri, callback: (Bitmap?) -> Unit) {
+        videoMetaExecutor.execute {
+            val bitmap = try {
+                val retriever = MediaMetadataRetriever()
+                retriever.setDataSource(this, uri)
+                val frame = retriever.getFrameAtTime(1_000_000, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+                retriever.release()
+                frame
+            } catch (_: Exception) { null }
+            runOnUiThread { if (!isFinishing && !isDestroyed) callback(bitmap) }
+        }
+    }
+
+    private fun playLocalVideo(video: LocalVideo) {
+        val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+        val videoView = VideoView(this)
+        val controller = MediaController(this)
+        controller.setAnchorView(videoView)
+        videoView.setMediaController(controller)
+        videoView.setVideoURI(video.uri)
+        dialog.setContentView(videoView)
+        dialog.window?.setLayout(-1, -1)
+        dialog.setOnDismissListener { videoView.stopPlayback() }
+        dialog.show()
+        dialog.window?.setLayout(-1, -1)
+        videoView.setOnPreparedListener { player ->
+            player.isLooping = false
+            videoView.start()
+        }
+        videoView.setOnErrorListener { _, _, _ ->
+            toast("No se pudo reproducir este vídeo.")
+            dialog.dismiss()
+            true
+        }
     }
 
     private fun openFolderPicker() {
@@ -2584,7 +2816,7 @@ class MainActivity : Activity() {
                     kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.25f &&
                     swipeDownY < contentHeight
                 if (horizontalSwipe && !swipeStartedInLibraryCarousel) {
-                    if (dx < 0) showTab((currentTabIndex + 1).coerceAtMost(3))
+                    if (dx < 0) showTab((currentTabIndex + 1).coerceAtMost(4))
                     else showTab((currentTabIndex - 1).coerceAtLeast(0))
                     return true
                 }
@@ -2620,6 +2852,7 @@ class MainActivity : Activity() {
         releaseAudioVisualizer()
         explorerSpeedReset = null
         explorerPulseAnimator?.cancel()
+        videoMetaExecutor.shutdownNow()
         explorerPulseAnimator = null
         waveBackground?.stop()
         waveBackground = null
