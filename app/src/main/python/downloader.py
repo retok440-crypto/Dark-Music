@@ -107,8 +107,14 @@ def download_video(url, output_dir, quality="720p"):
     job_dir = _new_job_dir(output_dir, "video_")
     height = {"360p": 360, "480p": 480, "720p": 720, "1080p": 1080}.get(quality)
     limit = f"[height<={height}]" if height else ""
+    # Prefer H.264 in an MP4 container so Android can mux the video
+    # without requiring a software video encoder such as libx264.
     video_opts = {
-        "format": f"bestvideo{limit}[ext=mp4]/bestvideo{limit}",
+        "format": (
+            f"bestvideo[ext=mp4][vcodec^=avc1]{limit}/"
+            f"bestvideo[ext=mp4]{limit}/"
+            f"bestvideo{limit}[ext=mp4]"
+        ),
         "outtmpl": os.path.join(job_dir, "video.%(ext)s"),
         "noplaylist": True, "quiet": True, "no_warnings": True, "overwrites": True,
     }
