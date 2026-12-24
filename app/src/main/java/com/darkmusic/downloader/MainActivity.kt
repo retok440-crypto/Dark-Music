@@ -850,14 +850,6 @@ class MainActivity : Activity() {
         } else scanAllPhoneVideos()
     }
 
-    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        if (requestCode == 7401) {
-            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) scanAllPhoneVideos()
-            else toast("Permite el acceso a vídeos para mostrar las carpetas del teléfono.")
-        }
-    }
-
     private fun scanAllPhoneVideos() {
         videosPage.removeAllViews()
         videosPage.addView(TextView(this).apply {
@@ -1249,6 +1241,10 @@ class MainActivity : Activity() {
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == 7401) {
+            if (grantResults.isNotEmpty() && grantResults[0] == PackageManager.PERMISSION_GRANTED) scanAllPhoneVideos()
+            else toast("Permite el acceso a vídeos para mostrar las carpetas del teléfono.")
+        }
         if (requestCode == 7310) {
             pendingVisualizerPermission = false
             if (grantResults.isNotEmpty() && grantResults[0] == android.content.pm.PackageManager.PERMISSION_GRANTED) {
