@@ -27,6 +27,31 @@ def _downloaded_file(info, job_dir, image_exts=()):
     return None
 
 
+def _download_with_fallbacks(url, opts):
+    # Some YouTube videos expose different formats to different player clients.
+    # Try clients that can provide muxed streams on Android, then yt-dlp defaults.
+    clients = (["android_vr"], ["ios"], ["web_safari"], None)
+    last_error = None
+    for client in clients:
+        attempt = dict(opts)
+        if client:
+            attempt["extractor_args"] = {
+                "youtube": {"player_client": client}
+            }
+        else:
+            attempt.pop("extractor_args", None)
+        try:
+            with yt_dlp.YoutubeDL(attempt) as ydl:
+                return ydl.extract_info(url, download=True)
+        except Exception as exc:
+            last_error = exc
+    raise RuntimeError(
+        "YouTube no ofreció formatos descargables para este enlace. "
+        "Puede ser una restricción temporal del vídeo o de YouTube. "
+        "Detalle: " + str(last_error)
+    )
+
+
 def preview_video(url):
     opts = {
         "quiet": True,
@@ -51,7 +76,6 @@ def preview_video(url):
 def download_audio(url, output_dir):
     job_dir = _new_job_dir(output_dir, "audio_")
     opts = {
-        # Select one already-muxed stream; FFmpegKit performs MP3 conversion in Android.
         "format": "bestaudio/best",
         "outtmpl": os.path.join(job_dir, "source.%(ext)s"),
         "noplaylist": True,
@@ -60,8 +84,7 @@ def download_audio(url, output_dir):
         "writethumbnail": True,
         "overwrites": True,
     }
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=True)
+    info = _download_with_fallbacks(url, opts)
     image_exts = (".jpg", ".jpeg", ".png", ".webp", ".avif")
     thumb = next(
         (os.path.join(job_dir, name) for name in os.listdir(job_dir)
@@ -83,7 +106,6 @@ def download_audio(url, output_dir):
 def download_video(url, output_dir):
     job_dir = _new_job_dir(output_dir, "video_")
     opts = {
-        # 'best' is a single file containing video+audio; no external FFmpeg merge.
         "format": "best",
         "outtmpl": os.path.join(job_dir, "video.%(ext)s"),
         "noplaylist": True,
@@ -91,8 +113,7 @@ def download_video(url, output_dir):
         "no_warnings": True,
         "overwrites": True,
     }
-    with yt_dlp.YoutubeDL(opts) as ydl:
-        info = ydl.extract_info(url, download=True)
+    info = _download_with_fallbacks(url, opts)
     video_path = _downloaded_file(info, job_dir)
     if not video_path:
         raise RuntimeError("YouTube no entregó un archivo de vídeo con sonido.")
