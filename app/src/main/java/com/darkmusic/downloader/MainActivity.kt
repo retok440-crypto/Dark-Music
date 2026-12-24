@@ -78,6 +78,7 @@ class MainActivity : Activity() {
     private val folderPickerRequest = 4312
     private val downloadFolderPickerRequest = 4313
     private var pendingDownloadFormat = "mp3"
+    private var pendingVideoQuality = "720p"
     private var playerReady = false
     private val previewHandler = Handler(Looper.getMainLooper())
     @Volatile private var previewRequest = 0
@@ -1372,12 +1373,29 @@ class MainActivity : Activity() {
             dialog.dismiss()
             showDownloadDestinationDialog()
         }, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(10) })
-        panel.addView(optionCard("▶", "Vídeo", "Descarga el vídeo con la mejor calidad disponible") {
+        panel.addView(optionCard("▶", "Vídeo", "Elige la calidad · salida MP4") {
             pendingDownloadFormat = "video"
             dialog.dismiss()
-            showDownloadDestinationDialog()
+            showVideoQualityDialog()
         }, LinearLayout.LayoutParams(-1, -2))
         dialog.show()
+    }
+
+    private fun showVideoQualityDialog() {
+        val labels = arrayOf("Automática", "360p", "480p", "720p HD", "1080p Full HD")
+        val values = arrayOf("auto", "360p", "480p", "720p", "1080p")
+        val saved = settingsPrefs.getString("video_quality", "720p") ?: "720p"
+        val checked = values.indexOf(saved).coerceAtLeast(0)
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Calidad del vídeo")
+            .setSingleChoiceItems(labels, checked) { dialog, which ->
+                pendingVideoQuality = values[which]
+                settingsPrefs.edit().putString("video_quality", pendingVideoQuality).apply()
+                dialog.dismiss()
+                showDownloadDestinationDialog()
+            }
+            .setNegativeButton("Cancelar", null)
+            .show()
     }
 
     private fun showDownloadDestinationDialog() {
@@ -1459,29 +1477,28 @@ class MainActivity : Activity() {
                 if (!outDir.exists() && !outDir.mkdirs()) error("No se pudo crear la carpeta temporal.")
                 val module = Python.getInstance().getModule("downloader")
                 if (format == "video") {
-                    val data = JSONObject(module.callAttr("download_video", url, outDir.absolutePath).toString())
+                    val data = JSONObject(module.callAttr("download_video", url, outDir.absolutePath, pendingVideoQuality).toString())
                     workDir = File(data.optString("workdir", ""))
                     val source = File(data.getString("video"))
+                    val audioSource = File(data.getString("audio"))
                     if (!source.exists() || source.length() == 0L) error("No se encontró el vídeo descargado.")
                     val title = data.optString("title", "Video")
                     val ext = data.optString("ext", source.extension.ifBlank { "mp4" }).lowercase()
                     val safeName = title.replace(Regex("[^A-Za-z0-9 _-]"), "").trim().take(70).ifEmpty { "Video" }
-                    val mp4 = if (ext == "mp4") source else {
-                        val converted = File(cacheDir, "$safeName-${System.currentTimeMillis()}.mp4")
-                        val command = "-y -i ${quote(source.absolutePath)} -map 0:v:0 -map 0:a:0? -c:v libx264 -preset ultrafast -crf 23 -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart ${quote(converted.absolutePath)}"
-                        runOnUiThread { status.text = "Convirtiendo vídeo a MP4..." }
-                        val latch = CountDownLatch(1)
-                        var success = false
-                        FFmpegKit.executeAsync(command) { session ->
-                            success = ReturnCode.isSuccess(session.returnCode); latch.countDown()
-                        }
-                        if (!latch.await(20, TimeUnit.MINUTES) || !success || !converted.exists() || converted.length() == 0L) {
-                            throw RuntimeException("No se pudo convertir el vídeo a MP4.")
-                        }
-                        converted
+                    if (!audioSource.exists() || audioSource.length() == 0L) error("No se encontró la pista de audio.")
+                    val mp4 = File(cacheDir, "$safeName-${System.currentTimeMillis()}.mp4")
+                    val command = "-y -i ${quote(source.absolutePath)} -i ${quote(audioSource.absolutePath)} -map 0:v:0 -map 1:a:0 -c:v libx264 -preset ultrafast -crf 23 -pix_fmt yuv420p -c:a aac -b:a 160k -movflags +faststart ${quote(mp4.absolutePath)}"
+                    runOnUiThread { status.text = "Uniendo vídeo y audio en MP4..." }
+                    val latch = new CountDownLatch(1)
+                    var success = false
+                    FFmpegKit.executeAsync(command) { session ->
+                        success = ReturnCode.isSuccess(session.returnCode); latch.countDown()
+                    }
+                    if (!latch.await(20, TimeUnit.MINUTES) || !success || !mp4.exists() || mp4.length() == 0L) {
+                        throw RuntimeException("No se pudo unir el vídeo y el audio en MP4.")
                     }
                     publishDownloadedFile(mp4, "$safeName.mp4", "video/mp4", destinationUri, true)
-                    if (mp4 != source) mp4.delete()
+                    mp4.delete()
                     workDir?.deleteRecursively()
                     runOnUiThread {
                         progress.isIndeterminate = false; progress.progress = 100
