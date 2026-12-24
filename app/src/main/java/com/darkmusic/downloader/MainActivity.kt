@@ -9,6 +9,7 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.animation.ValueAnimator
 import android.content.ContentValues
+import android.content.ContentUris
 import android.content.Intent
 import android.provider.DocumentsContract
 import android.graphics.Color
