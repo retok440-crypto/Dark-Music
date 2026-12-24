@@ -112,6 +112,8 @@ class MainActivity : Activity() {
     private val playbackQueue = mutableListOf<Pair<Uri, String>>()
     private var folderPlaybackTracks: List<Pair<Uri, String>> = emptyList()
     private var folderPlaybackIndex = -1
+    private var playbackGeneration = 0
+    private var lastBackPressedAt = 0L
     private var shuffleEnabled = false
     private var repeatMode = 0 // 0 apagado, 1 lista, 2 canción
     private val favoriteUris = mutableSetOf<String>()
@@ -2065,44 +2067,59 @@ class MainActivity : Activity() {
 
     private fun playTrack(uri: Uri, name: String, keepFolderQueue: Boolean = false) {
         if (!keepFolderQueue) { folderPlaybackTracks = emptyList(); folderPlaybackIndex = -1 }
+        // Cada solicitud invalida los callbacks de pistas anteriores. Esto evita que
+        // un MP3 que termina/carga tarde cambie la cola al avanzar rápidamente.
+        val requestId = ++playbackGeneration
         try {
-            mediaPlayer?.release()
-            mediaPlayer = MediaPlayer().apply {
-                setDataSource(this@MainActivity, uri)
-                setOnPreparedListener { player ->
-                    playerReady = true
-                    player.start()
-                    attachEqualizer(player.audioSessionId)
-                    attachAudioVisualizer(player.audioSessionId)
-                    currentTrackName = name
-                    currentTrackUri = uri
-                    nowPlaying.text = name
-                    animateLongTitleVertically()
-                    refreshActionIcons()
-                    artistLabel.text = readTrackArtist(uri)
-                    updateMediaNotification()
-                    playPauseButton.setImageResource(R.drawable.ic_pause); playPauseButton.contentDescription = "Pausar"
-                    durationLabel.text = formatTime(player.duration)
-                    updateSeekBar()
-                    loadTrackArtwork(uri)
-                    showTab(1)
+            mediaPlayer?.let { old -> runCatching { old.setOnCompletionListener(null); old.release() } }
+            val nextPlayer = MediaPlayer()
+            mediaPlayer = nextPlayer
+            nextPlayer.setDataSource(this@MainActivity, uri)
+            nextPlayer.setOnPreparedListener { player ->
+                if (requestId != playbackGeneration || mediaPlayer !== player) {
+                    runCatching { player.release() }
+                    return@setOnPreparedListener
                 }
-                setOnCompletionListener {
-                    seekBar.progress = 0
-                    if (repeatMode == 2) {
-                        seekTo(0); start(); updateSeekBar()
-                    } else if (folderPlaybackTracks.isNotEmpty() || playbackQueue.isNotEmpty() || repeatMode == 1 || shuffleEnabled) {
-                        playAdjacentTrack(1)
-                    } else {
-                        playPauseButton.setImageResource(R.drawable.ic_play); playPauseButton.contentDescription = "Reproducir"
-                    }
+                playerReady = true
+                player.start()
+                attachEqualizer(player.audioSessionId)
+                attachAudioVisualizer(player.audioSessionId)
+                currentTrackName = name
+                currentTrackUri = uri
+                nowPlaying.text = name
+                animateLongTitleVertically()
+                refreshActionIcons()
+                artistLabel.text = readTrackArtist(uri)
+                updateMediaNotification()
+                playPauseButton.setImageResource(R.drawable.ic_pause); playPauseButton.contentDescription = "Pausar"
+                durationLabel.text = formatTime(player.duration)
+                updateSeekBar()
+                loadTrackArtwork(uri)
+                showTab(1)
+            }
+            nextPlayer.setOnCompletionListener { completedPlayer ->
+                if (requestId != playbackGeneration || mediaPlayer !== completedPlayer) return@setOnCompletionListener
+                seekBar.progress = 0
+                if (repeatMode == 2) {
+                    completedPlayer.seekTo(0); completedPlayer.start(); updateSeekBar()
+                } else if (folderPlaybackTracks.isNotEmpty() || playbackQueue.isNotEmpty() || repeatMode == 1 || shuffleEnabled) {
+                    playAdjacentTrack(1)
+                } else {
+                    playPauseButton.setImageResource(R.drawable.ic_play); playPauseButton.contentDescription = "Reproducir"
                 }
-                setOnErrorListener { _, _, _ -> nowPlaying.text = "No se pudo reproducir este MP3."; playPauseButton.setImageResource(R.drawable.ic_play); playPauseButton.contentDescription = "Reproducir"; true }
-                prepareAsync()
+            }
+            nextPlayer.setOnErrorListener { failedPlayer, _, _ ->
+                if (requestId == playbackGeneration && mediaPlayer === failedPlayer) {
+                    nowPlaying.text = "No se pudo reproducir este MP3."
+                    playPauseButton.setImageResource(R.drawable.ic_play)
+                    playPauseButton.contentDescription = "Reproducir"
+                }
+                true
             }
             playerReady = false
             nowPlaying.text = "Cargando: $name"
             animateLongTitleVertically()
+            nextPlayer.prepareAsync()
         } catch (e: Exception) {
             nowPlaying.text = "Error al abrir MP3: ${e.message ?: "desconocido"}"
         }
@@ -2529,6 +2546,21 @@ class MainActivity : Activity() {
             } else candidate
         }
         playTrack(tracks[next].first, tracks[next].second)
+    }
+
+    override fun onBackPressed() {
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastBackPressedAt <= 2000L) {
+            lastBackPressedAt = 0L
+            finish()
+            return
+        }
+        lastBackPressedAt = now
+        if (currentTabIndex > 0) {
+            showTab(currentTabIndex - 1)
+        } else {
+            toast("Pulsa atrás otra vez para cerrar DARK MUSIC.")
+        }
     }
 
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
