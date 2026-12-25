@@ -48,6 +48,7 @@ android {
     kotlinOptions { jvmTarget = "17" }
 }
 dependencies {
+    implementation("androidx.media3:media3-exoplayer:1.6.1")
     implementation("dev.ffmpegkit-maintained:ffmpeg-kit-full:8.1.9")
 }
 chaquopy {
