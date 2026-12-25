@@ -1018,20 +1018,41 @@ class MainActivity : Activity() {
 
     private fun playLocalVideo(video: LocalVideo) {
         val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
-        val videoView = VideoView(this)
-        val controller = MediaController(this)
-        controller.setAnchorView(videoView)
+        val playerContainer = FrameLayout(this).apply {
+            setBackgroundColor(Color.BLACK)
+            isFocusable = true
+            isFocusableInTouchMode = true
+        }
+        val videoView = VideoView(this).apply {
+            setBackgroundColor(Color.BLACK)
+            setOnPreparedListener { player ->
+                player.isLooping = false
+                // VideoView conserva la proporción original y centra la imagen dentro del área negra.
+                start()
+            }
+        }
+        val controller = MediaController(this).apply {
+            setAnchorView(playerContainer)
+            setBackgroundColor(Color.argb(220, 18, 21, 29))
+        }
         videoView.setMediaController(controller)
         videoView.setVideoURI(video.uri)
-        dialog.setContentView(videoView)
-        dialog.window?.setLayout(-1, -1)
+        playerContainer.addView(videoView, FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            Gravity.CENTER
+        ))
+        // Un toque sobre la imagen muestra/oculta la barra con reproducir, pausa y búsqueda.
+        videoView.setOnTouchListener { _, event ->
+            if (event.action == android.view.MotionEvent.ACTION_UP) {
+                controller.show(4500)
+            }
+            false
+        }
+        dialog.setContentView(playerContainer)
         dialog.setOnDismissListener { videoView.stopPlayback() }
         dialog.show()
         dialog.window?.setLayout(-1, -1)
-        videoView.setOnPreparedListener { player ->
-            player.isLooping = false
-            videoView.start()
-        }
         videoView.setOnErrorListener { _, _, _ ->
             toast("No se pudo reproducir este vídeo.")
             dialog.dismiss()
