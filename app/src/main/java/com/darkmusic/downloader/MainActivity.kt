@@ -1025,38 +1025,48 @@ class MainActivity : Activity() {
         }
         val videoView = VideoView(this).apply {
             setBackgroundColor(Color.BLACK)
-            setOnPreparedListener { player ->
-                player.isLooping = false
-                // VideoView conserva la proporción original y centra la imagen dentro del área negra.
-                start()
-            }
+            keepScreenOn = true
         }
         val controller = MediaController(this).apply {
-            setAnchorView(playerContainer)
             setBackgroundColor(Color.argb(220, 18, 21, 29))
         }
-        videoView.setMediaController(controller)
-        videoView.setVideoURI(video.uri)
         playerContainer.addView(videoView, FrameLayout.LayoutParams(
             FrameLayout.LayoutParams.MATCH_PARENT,
             FrameLayout.LayoutParams.MATCH_PARENT,
             Gravity.CENTER
         ))
-        // Un toque sobre la imagen muestra/oculta la barra con reproducir, pausa y búsqueda.
+        videoView.setOnPreparedListener { player ->
+            player.isLooping = false
+            player.setScreenOnWhilePlaying(true)
+            videoView.start()
+            controller.show(4500)
+        }
+        videoView.setOnErrorListener { _, what, extra ->
+            toast("No se pudo reproducir este vídeo (error $what/$extra).")
+            dialog.dismiss()
+            true
+        }
+        videoView.setMediaController(controller)
         videoView.setOnTouchListener { _, event ->
-            if (event.action == android.view.MotionEvent.ACTION_UP) {
-                controller.show(4500)
-            }
+            if (event.action == android.view.MotionEvent.ACTION_UP) controller.show(4500)
             false
         }
         dialog.setContentView(playerContainer)
-        dialog.setOnDismissListener { videoView.stopPlayback() }
+        dialog.setOnDismissListener {
+            videoView.stopPlayback()
+            videoView.keepScreenOn = false
+        }
         dialog.show()
-        dialog.window?.setLayout(-1, -1)
-        videoView.setOnErrorListener { _, _, _ ->
-            toast("No se pudo reproducir este vídeo.")
-            dialog.dismiss()
-            true
+        dialog.window?.apply {
+            setLayout(-1, -1)
+            addFlags(android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
+        }
+        // Adjuntar primero la SurfaceView; después iniciar la carga del contenido.
+        videoView.post {
+            if (dialog.isShowing) {
+                videoView.requestFocus()
+                videoView.setVideoURI(video.uri)
+            }
         }
     }
 
