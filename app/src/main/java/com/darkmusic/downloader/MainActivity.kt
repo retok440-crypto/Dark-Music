@@ -1019,34 +1019,145 @@ class MainActivity : Activity() {
     }
 
     private fun playLocalVideo(video: LocalVideo) {
-        // TextureView + Media3 evita fallos de renderizado de VideoView/SurfaceView.
+        // Reproductor a pantalla completa: proporción correcta, rotación del dispositivo y controles táctiles.
+        val previousOrientation = requestedOrientation
+        requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR
+
         val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val texture = TextureView(this)
         root.addView(texture, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-        val playButton = TextView(this).apply {
+
+        val player = ExoPlayer.Builder(this).build()
+        val controllerHandler = Handler(Looper.getMainLooper())
+        var released = false
+        var scrubbing = false
+        var controlsVisible = true
+        var videoWidth = 0
+        var videoHeight = 0
+        var videoRotation = 0
+
+        fun updateTextureTransform() {
+            if (texture.width <= 0 || texture.height <= 0 || videoWidth <= 0 || videoHeight <= 0) return
+            val rotated = videoRotation == 90 || videoRotation == 270
+            val sourceWidth = if (rotated) videoHeight.toFloat() else videoWidth.toFloat()
+            val sourceHeight = if (rotated) videoWidth.toFloat() else videoHeight.toFloat()
+            val scale = minOf(texture.width / sourceWidth, texture.height / sourceHeight)
+            val matrix = android.graphics.Matrix()
+            matrix.setScale(scale, scale, texture.width / 2f, texture.height / 2f)
+            if (videoRotation != 0) matrix.postRotate(videoRotation.toFloat(), texture.width / 2f, texture.height / 2f)
+            texture.setTransform(matrix)
+        }
+        texture.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateTextureTransform() }
+
+        val centerPlay = TextView(this).apply {
             text = "Ⅱ"; textSize = 30f; gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
             background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(175, 20, 24, 32)) }
             contentDescription = "Pausar o reanudar vídeo"
         }
-        root.addView(playButton, FrameLayout.LayoutParams(dp(64), dp(64), Gravity.CENTER))
-        val player = ExoPlayer.Builder(this).build()
-        var released = false
-        fun refreshButton() {
-            playButton.text = if (player.isPlaying) "Ⅱ" else "▶"
-            playButton.contentDescription = if (player.isPlaying) "Pausar vídeo" else "Reanudar vídeo"
+        root.addView(centerPlay, FrameLayout.LayoutParams(dp(64), dp(64), Gravity.CENTER))
+
+        val controller = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER
+            setPadding(dp(16), dp(10), dp(16), dp(12))
+            setBackgroundColor(Color.argb(190, 0, 0, 0))
         }
-        playButton.setOnClickListener {
+        val timeline = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+        val currentTime = TextView(this).apply { text = "0:00"; textSize = 12f; setTextColor(Color.WHITE) }
+        val totalTime = TextView(this).apply { text = "0:00"; textSize = 12f; setTextColor(Color.WHITE); gravity = Gravity.END }
+        val videoSeek = SeekBar(this).apply {
+            max = 1000
+            progressTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+            thumbTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+        }
+        timeline.addView(currentTime, LinearLayout.LayoutParams(dp(44), -2))
+        timeline.addView(videoSeek, LinearLayout.LayoutParams(0, dp(38), 1f))
+        timeline.addView(totalTime, LinearLayout.LayoutParams(dp(44), -2))
+        val actions = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
+        fun control(text: String, description: String, action: () -> Unit): TextView =
+            TextView(this).apply {
+                this.text = text; textSize = 21f; gravity = Gravity.CENTER
+                setTextColor(Color.WHITE); contentDescription = description
+                setPadding(dp(18), dp(5), dp(18), dp(5)); setOnClickListener { action() }
+            }
+        val bottomPlay = control("Ⅱ", "Pausar vídeo") {
             if (player.isPlaying) player.pause() else player.play()
-            refreshButton()
         }
-        root.setOnClickListener {
-            playButton.visibility = if (playButton.visibility == View.VISIBLE) View.GONE else View.VISIBLE
+        actions.addView(control("−10", "Retroceder 10 segundos") {
+            player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
+        })
+        actions.addView(bottomPlay)
+        actions.addView(control("+10", "Avanzar 10 segundos") {
+            player.seekTo((player.currentPosition + 10_000L).coerceAtMost(player.duration.coerceAtLeast(0L)))
+        })
+        controller.addView(timeline, LinearLayout.LayoutParams(-1, dp(42)))
+        controller.addView(actions, LinearLayout.LayoutParams(-1, dp(42)))
+        root.addView(controller, FrameLayout.LayoutParams(-1, dp(104), Gravity.BOTTOM))
+
+        fun refreshControls() {
+            val playing = player.isPlaying
+            val symbol = if (playing) "Ⅱ" else "▶"
+            centerPlay.text = symbol
+            bottomPlay.text = symbol
+            centerPlay.contentDescription = if (playing) "Pausar vídeo" else "Reanudar vídeo"
+            bottomPlay.contentDescription = centerPlay.contentDescription
         }
+        fun showControls() {
+            controlsVisible = true
+            controller.visibility = View.VISIBLE
+            centerPlay.visibility = View.VISIBLE
+            controllerHandler.removeCallbacksAndMessages(null)
+            controllerHandler.postDelayed({
+                if (!released && player.isPlaying) {
+                    controlsVisible = false
+                    controller.visibility = View.GONE
+                    centerPlay.visibility = View.GONE
+                }
+            }, 3500L)
+        }
+        fun refreshTimeline() {
+            if (released) return
+            val duration = player.duration.coerceAtLeast(0L)
+            val position = player.currentPosition.coerceAtLeast(0L)
+            totalTime.text = formatTime((duration / 1000L).toInt() * 1000)
+            currentTime.text = formatTime((position / 1000L).toInt() * 1000)
+            if (!scrubbing && duration > 0L) videoSeek.progress = ((position * 1000L) / duration).toInt().coerceIn(0, 1000)
+            controllerHandler.postDelayed({ refreshTimeline() }, 300L)
+        }
+        videoSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+            override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
+                if (fromUser && player.duration > 0L) {
+                    val position = player.duration * value / 1000L
+                    currentTime.text = formatTime((position / 1000L).toInt() * 1000)
+                }
+            }
+            override fun onStartTrackingTouch(bar: SeekBar?) { scrubbing = true; showControls() }
+            override fun onStopTrackingTouch(bar: SeekBar?) {
+                if (player.duration > 0L) player.seekTo(player.duration * (bar?.progress ?: 0) / 1000L)
+                scrubbing = false
+                showControls()
+            }
+        })
+        centerPlay.setOnClickListener {
+            if (player.isPlaying) player.pause() else player.play()
+            refreshControls(); showControls()
+        }
+        texture.setOnClickListener {
+            if (controlsVisible) {
+                controlsVisible = false; controller.visibility = View.GONE; centerPlay.visibility = View.GONE
+                controllerHandler.removeCallbacksAndMessages(null)
+            } else showControls()
+        }
+        controller.setOnClickListener { showControls() }
         player.addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) {
-                if (!released) refreshButton()
+            override fun onIsPlayingChanged(isPlaying: Boolean) { if (!released) { refreshControls(); if (isPlaying) showControls() } }
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                videoWidth = videoSize.width
+                videoHeight = videoSize.height
+                videoRotation = videoSize.unappliedRotationDegrees
+                updateTextureTransform()
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 if (!released && dialog.isShowing) {
@@ -1060,9 +1171,11 @@ class MainActivity : Activity() {
         dialog.setContentView(root)
         dialog.setOnDismissListener {
             released = true
+            controllerHandler.removeCallbacksAndMessages(null)
             player.stop()
             player.clearVideoTextureView(texture)
             player.release()
+            requestedOrientation = previousOrientation
         }
         dialog.show()
         dialog.window?.apply {
@@ -1073,6 +1186,8 @@ class MainActivity : Activity() {
             if (dialog.isShowing && !released) {
                 player.prepare()
                 player.playWhenReady = true
+                refreshTimeline()
+                showControls()
             }
         }
     }
