@@ -33,8 +33,10 @@ import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
 import android.media.MediaPlayer
-import android.widget.VideoView
-import android.widget.MediaController
+import android.view.TextureView
+import androidx.media3.common.MediaItem
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
 import android.content.pm.PackageManager
 import android.media.audiofx.Equalizer
 import android.media.audiofx.Visualizer
@@ -1017,55 +1019,60 @@ class MainActivity : Activity() {
     }
 
     private fun playLocalVideo(video: LocalVideo) {
+        // TextureView + Media3 evita fallos de renderizado de VideoView/SurfaceView.
         val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
-        val playerContainer = FrameLayout(this).apply {
-            setBackgroundColor(Color.BLACK)
-            isFocusable = true
-            isFocusableInTouchMode = true
+        val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
+        val texture = TextureView(this)
+        root.addView(texture, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        val playButton = TextView(this).apply {
+            text = "Ⅱ"; textSize = 30f; gravity = Gravity.CENTER
+            setTextColor(Color.WHITE)
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(175, 20, 24, 32)) }
+            contentDescription = "Pausar o reanudar vídeo"
         }
-        val videoView = VideoView(this).apply {
-            setBackgroundColor(Color.BLACK)
-            keepScreenOn = true
+        root.addView(playButton, FrameLayout.LayoutParams(dp(64), dp(64), Gravity.CENTER))
+        val player = ExoPlayer.Builder(this).build()
+        var released = false
+        fun refreshButton() {
+            playButton.text = if (player.isPlaying) "Ⅱ" else "▶"
+            playButton.contentDescription = if (player.isPlaying) "Pausar vídeo" else "Reanudar vídeo"
         }
-        val controller = MediaController(this).apply {
-            setBackgroundColor(Color.argb(220, 18, 21, 29))
+        playButton.setOnClickListener {
+            if (player.isPlaying) player.pause() else player.play()
+            refreshButton()
         }
-        playerContainer.addView(videoView, FrameLayout.LayoutParams(
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            FrameLayout.LayoutParams.MATCH_PARENT,
-            Gravity.CENTER
-        ))
-        videoView.setOnPreparedListener { player ->
-            player.isLooping = false
-            player.setScreenOnWhilePlaying(true)
-            videoView.start()
-            controller.show(4500)
+        root.setOnClickListener {
+            playButton.visibility = if (playButton.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         }
-        videoView.setOnErrorListener { _, what, extra ->
-            toast("No se pudo reproducir este vídeo (error $what/$extra).")
-            dialog.dismiss()
-            true
-        }
-        videoView.setMediaController(controller)
-        videoView.setOnTouchListener { _, event ->
-            if (event.action == android.view.MotionEvent.ACTION_UP) controller.show(4500)
-            false
-        }
-        dialog.setContentView(playerContainer)
+        player.addListener(object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (!released) refreshButton()
+            }
+            override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
+                if (!released && dialog.isShowing) {
+                    toast("No se pudo reproducir el vídeo: ${error.errorCodeName}")
+                    dialog.dismiss()
+                }
+            }
+        })
+        player.setVideoTextureView(texture)
+        player.setMediaItem(MediaItem.fromUri(video.uri))
+        dialog.setContentView(root)
         dialog.setOnDismissListener {
-            videoView.stopPlayback()
-            videoView.keepScreenOn = false
+            released = true
+            player.stop()
+            player.clearVideoTextureView(texture)
+            player.release()
         }
         dialog.show()
         dialog.window?.apply {
             setLayout(-1, -1)
             addFlags(android.view.WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED)
         }
-        // Adjuntar primero la SurfaceView; después iniciar la carga del contenido.
-        videoView.post {
-            if (dialog.isShowing) {
-                videoView.requestFocus()
-                videoView.setVideoURI(video.uri)
+        texture.post {
+            if (dialog.isShowing && !released) {
+                player.prepare()
+                player.playWhenReady = true
             }
         }
     }
