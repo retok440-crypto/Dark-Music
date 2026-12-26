@@ -1092,7 +1092,7 @@ class MainActivity : Activity() {
                 setPadding(dp(24), dp(5), dp(24), dp(5))
                 minWidth = dp(64); minHeight = dp(52)
                 isClickable = true; isFocusable = true
-                setOnClickListener { action(); showControls() }
+                setOnClickListener { action() }
             }
         fun skipControl(forward: Boolean): View = object : View(this) {
             private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
@@ -1139,8 +1139,7 @@ class MainActivity : Activity() {
                 player.seekTo(target)
                 currentTime.text = formatTime((target / 1000L).toInt() * 1000)
                 if (duration > 0L) videoSeek.progress = ((target * 1000L) / duration).toInt().coerceIn(0, 1000)
-                controllerHandler.postDelayed({ if (!released) refreshTimeline() }, 120L)
-                showControls()
+                controllerHandler.postDelayed({ if (!released) { currentTime.text = formatTime((player.currentPosition / 1000L).toInt() * 1000) } }, 120L)
             }
         }.also { it.layoutParams = LinearLayout.LayoutParams(dp(76), dp(52)) }
         val bottomPlay = control("Ⅱ", "Pausar vídeo") {
