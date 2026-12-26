@@ -1019,15 +1019,14 @@ class MainActivity : Activity() {
     }
 
     private fun playLocalVideo(video: LocalVideo) {
-        // Reproductor a pantalla completa: proporción correcta, rotación del dispositivo y controles táctiles.
+        // Reproductor a pantalla completa: ajusta el tamaño del TextureView al aspecto real
+        // del vídeo. No se escala la matriz de la textura (eso la hacía diminuta).
         val previousOrientation = requestedOrientation
         requestedOrientation = android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR
 
         val dialog = android.app.Dialog(this, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
         val root = FrameLayout(this).apply { setBackgroundColor(Color.BLACK) }
         val texture = TextureView(this)
-        root.addView(texture, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
-
         val player = ExoPlayer.Builder(this).build()
         val controllerHandler = Handler(Looper.getMainLooper())
         var released = false
@@ -1037,18 +1036,26 @@ class MainActivity : Activity() {
         var videoHeight = 0
         var videoRotation = 0
 
-        fun updateTextureTransform() {
-            if (texture.width <= 0 || texture.height <= 0 || videoWidth <= 0 || videoHeight <= 0) return
+        fun updateTextureLayout() {
+            val availableWidth = root.width
+            val availableHeight = root.height
+            if (availableWidth <= 0 || availableHeight <= 0 || videoWidth <= 0 || videoHeight <= 0) return
             val rotated = videoRotation == 90 || videoRotation == 270
             val sourceWidth = if (rotated) videoHeight.toFloat() else videoWidth.toFloat()
             val sourceHeight = if (rotated) videoWidth.toFloat() else videoHeight.toFloat()
-            val scale = minOf(texture.width / sourceWidth, texture.height / sourceHeight)
-            val matrix = android.graphics.Matrix()
-            matrix.setScale(scale, scale, texture.width / 2f, texture.height / 2f)
-            if (videoRotation != 0) matrix.postRotate(videoRotation.toFloat(), texture.width / 2f, texture.height / 2f)
-            texture.setTransform(matrix)
+            val scale = minOf(availableWidth / sourceWidth, availableHeight / sourceHeight)
+            val targetWidth = (sourceWidth * scale).toInt().coerceAtLeast(1)
+            val targetHeight = (sourceHeight * scale).toInt().coerceAtLeast(1)
+            val params = texture.layoutParams as FrameLayout.LayoutParams
+            if (params.width != targetWidth || params.height != targetHeight) {
+                params.width = targetWidth
+                params.height = targetHeight
+                params.gravity = Gravity.CENTER
+                texture.layoutParams = params
+            }
         }
-        texture.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateTextureTransform() }
+        root.addView(texture, FrameLayout.LayoutParams(-1, -1, Gravity.CENTER))
+        root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateTextureLayout() }
 
         val centerPlay = TextView(this).apply {
             text = "Ⅱ"; textSize = 30f; gravity = Gravity.CENTER
@@ -1157,7 +1164,7 @@ class MainActivity : Activity() {
                 videoWidth = videoSize.width
                 videoHeight = videoSize.height
                 videoRotation = videoSize.unappliedRotationDegrees
-                updateTextureTransform()
+                updateTextureLayout()
             }
             override fun onPlayerError(error: androidx.media3.common.PlaybackException) {
                 if (!released && dialog.isShowing) {
