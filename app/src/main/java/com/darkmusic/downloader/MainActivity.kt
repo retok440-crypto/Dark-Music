@@ -1087,30 +1087,68 @@ class MainActivity : Activity() {
         val actions = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
         fun control(text: String, description: String, action: () -> Unit): TextView =
             TextView(this).apply {
-                this.text = text; textSize = 27f; gravity = Gravity.CENTER
+                this.text = text; textSize = 30f; gravity = Gravity.CENTER
                 setTextColor(Color.WHITE); contentDescription = description
-                setPadding(dp(22), dp(5), dp(22), dp(5))
-                minWidth = dp(64); minHeight = dp(48)
+                setPadding(dp(24), dp(5), dp(24), dp(5))
+                minWidth = dp(64); minHeight = dp(52)
                 isClickable = true; isFocusable = true
-                setOnClickListener { action() }
+                setOnClickListener { action(); showControls() }
             }
+        fun skipControl(forward: Boolean): View = object : View(this) {
+            private val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE; style = android.graphics.Paint.Style.STROKE
+                strokeWidth = dp(2).toFloat(); strokeCap = android.graphics.Paint.Cap.ROUND
+            }
+            override fun onDraw(canvas: android.graphics.Canvas) {
+                super.onDraw(canvas)
+                val cx = width / 2f
+                val cy = height / 2f
+                val radius = dp(13).toFloat()
+                val rect = android.graphics.RectF(cx-radius, cy-radius, cx+radius, cy+radius)
+                val start = if (forward) 42f else 218f
+                canvas.drawArc(rect, start, if (forward) 285f else -285f, false, p)
+                val arrow = android.graphics.Path()
+                if (forward) {
+                    arrow.moveTo(cx + radius, cy - dp(7).toFloat())
+                    arrow.lineTo(cx + radius + dp(1).toFloat(), cy + dp(2).toFloat())
+                    arrow.lineTo(cx + radius - dp(8).toFloat(), cy - dp(1).toFloat())
+                } else {
+                    arrow.moveTo(cx - radius, cy + dp(7).toFloat())
+                    arrow.lineTo(cx - radius - dp(1).toFloat(), cy - dp(2).toFloat())
+                    arrow.lineTo(cx - radius + dp(8).toFloat(), cy + dp(1).toFloat())
+                }
+                arrow.close()
+                p.style = android.graphics.Paint.Style.FILL
+                canvas.drawPath(arrow, p)
+                p.style = android.graphics.Paint.Style.FILL
+                p.textSize = dp(10).toFloat()
+                p.typeface = android.graphics.Typeface.create("sans-serif-medium", android.graphics.Typeface.BOLD)
+                p.textAlign = android.graphics.Paint.Align.CENTER
+                canvas.drawText("10", cx, cy + dp(4).toFloat(), p)
+                p.style = android.graphics.Paint.Style.STROKE
+            }
+        }.apply {
+            contentDescription = if (forward) "Avanzar 10 segundos" else "Retroceder 10 segundos"
+            isClickable = true; isFocusable = true
+            setOnClickListener {
+                val duration = player.duration
+                val current = player.currentPosition.coerceAtLeast(0L)
+                val target = if (forward) {
+                    if (duration > 0L) (current + 10_000L).coerceAtMost(duration) else current + 10_000L
+                } else (current - 10_000L).coerceAtLeast(0L)
+                player.seekTo(target)
+                currentTime.text = formatTime((target / 1000L).toInt() * 1000)
+                if (duration > 0L) videoSeek.progress = ((target * 1000L) / duration).toInt().coerceIn(0, 1000)
+                controllerHandler.postDelayed({ if (!released) refreshTimeline() }, 120L)
+                showControls()
+            }
+        }.also { it.layoutParams = LinearLayout.LayoutParams(dp(76), dp(52)) }
         val bottomPlay = control("Ⅱ", "Pausar vídeo") {
             if (player.isPlaying) player.pause() else player.play()
         }
-        actions.addView(control("⏪", "Retroceder 10 segundos") {
-            val target = (player.currentPosition - 10_000L).coerceAtLeast(0L)
-            player.seekTo(target)
-        })
+        actions.addView(skipControl(false))
         actions.addView(bottomPlay)
-        actions.addView(control("⏩", "Avanzar 10 segundos") {
-            val duration = player.duration
-            val target = if (duration > 0L) {
-                (player.currentPosition + 10_000L).coerceAtMost(duration)
-            } else {
-                player.currentPosition + 10_000L
-            }
-            player.seekTo(target)
-        })
+        actions.addView(skipControl(true))
         controller.addView(timeline, LinearLayout.LayoutParams(-1, dp(42)))
         controller.addView(actions, LinearLayout.LayoutParams(-1, dp(42)))
         root.addView(controller, FrameLayout.LayoutParams(-1, dp(104), Gravity.BOTTOM))
@@ -1138,12 +1176,15 @@ class MainActivity : Activity() {
         }
         fun refreshTimeline() {
             if (released) return
-            val duration = player.duration.coerceAtLeast(0L)
+            val rawDuration = player.duration
+            val duration = if (rawDuration > 0L && rawDuration != androidx.media3.common.C.TIME_UNSET) rawDuration else 0L
             val position = player.currentPosition.coerceAtLeast(0L)
-            totalTime.text = formatTime((duration / 1000L).toInt() * 1000)
-            currentTime.text = formatTime((position / 1000L).toInt() * 1000)
-            if (!scrubbing && duration > 0L) videoSeek.progress = ((position * 1000L) / duration).toInt().coerceIn(0, 1000)
-            controllerHandler.postDelayed({ refreshTimeline() }, 300L)
+            totalTime.text = if (duration > 0L) formatTime((duration / 1000L).toInt() * 1000) else "--:--"
+            if (!scrubbing) {
+                currentTime.text = formatTime((position / 1000L).toInt() * 1000)
+                if (duration > 0L) videoSeek.progress = ((position * 1000L) / duration).toInt().coerceIn(0, 1000)
+            }
+            controllerHandler.postDelayed({ refreshTimeline() }, 200L)
         }
         videoSeek.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
             override fun onProgressChanged(bar: SeekBar?, value: Int, fromUser: Boolean) {
@@ -1171,7 +1212,9 @@ class MainActivity : Activity() {
         }
         controller.setOnClickListener { showControls() }
         player.addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) { if (!released) { refreshControls(); if (isPlaying) showControls() } }
+            override fun onIsPlayingChanged(isPlaying: Boolean) { if (!released) { refreshControls(); refreshTimeline(); if (isPlaying) showControls() } }
+            override fun onPlaybackStateChanged(playbackState: Int) { if (!released) refreshTimeline() }
+            override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) { if (!released) refreshTimeline() }
             override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
                 videoWidth = videoSize.width
                 videoHeight = videoSize.height
