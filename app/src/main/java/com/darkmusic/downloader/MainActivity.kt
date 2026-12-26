@@ -1058,10 +1058,12 @@ class MainActivity : Activity() {
         root.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> updateTextureLayout() }
 
         val centerPlay = TextView(this).apply {
-            text = "Ⅱ"; textSize = 30f; gravity = Gravity.CENTER
+            text = "Ⅱ"; textSize = 32f; gravity = Gravity.CENTER
             setTextColor(Color.WHITE)
-            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(175, 20, 24, 32)) }
+            background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(Color.argb(190, 20, 24, 32)); setStroke(dp(1), Color.argb(65, 255, 255, 255)) }
             contentDescription = "Pausar o reanudar vídeo"
+            isClickable = true
+            isFocusable = true
         }
         root.addView(centerPlay, FrameLayout.LayoutParams(dp(64), dp(64), Gravity.CENTER))
 
@@ -1085,19 +1087,35 @@ class MainActivity : Activity() {
         val actions = LinearLayout(this).apply { gravity = Gravity.CENTER; orientation = LinearLayout.HORIZONTAL }
         fun control(text: String, description: String, action: () -> Unit): TextView =
             TextView(this).apply {
-                this.text = text; textSize = 21f; gravity = Gravity.CENTER
+                this.text = text; textSize = 27f; gravity = Gravity.CENTER
                 setTextColor(Color.WHITE); contentDescription = description
-                setPadding(dp(18), dp(5), dp(18), dp(5)); setOnClickListener { action() }
+                setPadding(dp(22), dp(5), dp(22), dp(5))
+                minWidth = dp(64); minHeight = dp(48)
+                isClickable = true; isFocusable = true
+                setOnClickListener { action() }
             }
         val bottomPlay = control("Ⅱ", "Pausar vídeo") {
             if (player.isPlaying) player.pause() else player.play()
+            refreshControls()
+            showControls()
         }
-        actions.addView(control("−10", "Retroceder 10 segundos") {
-            player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
+        actions.addView(control("⏪", "Retroceder 10 segundos") {
+            val target = (player.currentPosition - 10_000L).coerceAtLeast(0L)
+            player.seekTo(target)
+            refreshTimeline()
+            showControls()
         })
         actions.addView(bottomPlay)
-        actions.addView(control("+10", "Avanzar 10 segundos") {
-            player.seekTo((player.currentPosition + 10_000L).coerceAtMost(player.duration.coerceAtLeast(0L)))
+        actions.addView(control("⏩", "Avanzar 10 segundos") {
+            val duration = player.duration
+            val target = if (duration > 0L) {
+                (player.currentPosition + 10_000L).coerceAtMost(duration)
+            } else {
+                player.currentPosition + 10_000L
+            }
+            player.seekTo(target)
+            refreshTimeline()
+            showControls()
         })
         controller.addView(timeline, LinearLayout.LayoutParams(-1, dp(42)))
         controller.addView(actions, LinearLayout.LayoutParams(-1, dp(42)))
