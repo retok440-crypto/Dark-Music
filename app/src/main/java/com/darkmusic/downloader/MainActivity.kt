@@ -1096,14 +1096,10 @@ class MainActivity : Activity() {
             }
         val bottomPlay = control("Ⅱ", "Pausar vídeo") {
             if (player.isPlaying) player.pause() else player.play()
-            refreshControls()
-            showControls()
         }
         actions.addView(control("⏪", "Retroceder 10 segundos") {
             val target = (player.currentPosition - 10_000L).coerceAtLeast(0L)
             player.seekTo(target)
-            refreshTimeline()
-            showControls()
         })
         actions.addView(bottomPlay)
         actions.addView(control("⏩", "Avanzar 10 segundos") {
@@ -1114,8 +1110,6 @@ class MainActivity : Activity() {
                 player.currentPosition + 10_000L
             }
             player.seekTo(target)
-            refreshTimeline()
-            showControls()
         })
         controller.addView(timeline, LinearLayout.LayoutParams(-1, dp(42)))
         controller.addView(actions, LinearLayout.LayoutParams(-1, dp(42)))
